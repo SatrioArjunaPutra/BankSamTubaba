@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api/api_exception.dart';
+import 'gerak.dart' show animasiBerulang;
 import 'theme.dart';
 
 /// Tampilkan AsyncValue: loading, error (dengan tombol coba lagi), atau data.
@@ -50,11 +52,21 @@ class PesanGagal extends StatelessWidget {
   }
 }
 
+/// Keadaan kosong berilustrasi: ikon 3D (atau ikon biasa) di atas lingkaran
+/// berlapis dengan titik hiasan, judul, keterangan, dan tombol aksi opsional.
+/// Baris pertama [pesan] menjadi judul, sisanya keterangan.
 class Kosong extends StatelessWidget {
-  const Kosong({super.key, required this.pesan, this.ikon = Icons.inbox_outlined});
+  const Kosong({super.key, required this.pesan, this.ikon = Icons.inbox_outlined, this.gambar, this.aksi, this.onAksi});
 
   final String pesan;
   final IconData ikon;
+
+  /// Nama ikon 3D di assets/illustrations/ikon tanpa .png; menggantikan [ikon].
+  final String? gambar;
+
+  /// Tombol ajakan, mis. "Minta jemput".
+  final String? aksi;
+  final VoidCallback? onAksi;
 
   @override
   Widget build(BuildContext context) {
@@ -69,25 +81,31 @@ class Kosong extends StatelessWidget {
             duration: const Duration(milliseconds: 500),
             curve: Curves.easeOutBack,
             builder: (_, v, child) => Transform.scale(scale: v, child: child),
-            child: Container(
-              width: 84,
-              height: 84,
-              decoration: const BoxDecoration(color: TemaAplikasi.hijauLembut, shape: BoxShape.circle),
-              child: Icon(ikon, size: 38, color: TemaAplikasi.hijau),
-            ),
+            child: _Melayang(child: _IlustrasiKosong(ikon: ikon, gambar: gambar)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Text(
             baris.first,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
           ),
           if (baris.length > 1) ...[
-            const SizedBox(height: 4),
-            Text(
-              baris.skip(1).join('\n'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: TemaAplikasi.redup),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                baris.skip(1).join('\n'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, height: 1.45, color: TemaAplikasi.redup),
+              ),
+            ),
+          ],
+          if (aksi != null && onAksi != null) ...[
+            const SizedBox(height: 18),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 46), padding: const EdgeInsets.symmetric(horizontal: 22)),
+              onPressed: onAksi,
+              child: Text(aksi!),
             ),
           ],
         ]),
@@ -96,20 +114,83 @@ class Kosong extends StatelessWidget {
   }
 }
 
-/// Kerangka berdenyut selagi data dimuat, pengganti lingkaran putar.
-class _KerangkaMuat extends StatefulWidget {
-  const _KerangkaMuat();
+/// Lingkaran berlapis dengan ikon dan titik hiasan limau serta kuning.
+class _IlustrasiKosong extends StatelessWidget {
+  const _IlustrasiKosong({required this.ikon, this.gambar});
+
+  final IconData ikon;
+  final String? gambar;
 
   @override
-  State<_KerangkaMuat> createState() => _KerangkaMuatState();
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 132,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 124,
+              height: 124,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(colors: [Color(0xFFDDF3E3), Color(0x00EAF7EE)], stops: [.55, 1]),
+              ),
+            ),
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: TemaAplikasi.garisHijau, width: 1.5),
+                boxShadow: [BoxShadow(color: TemaAplikasi.hijauPekat.withValues(alpha: .08), blurRadius: 18, offset: const Offset(0, 8))],
+              ),
+              alignment: Alignment.center,
+              child: gambar != null
+                  ? Image.asset('assets/illustrations/ikon/$gambar.png', width: 60, height: 60, excludeFromSemantics: true)
+                  : Icon(ikon, size: 38, color: TemaAplikasi.hijau),
+            ),
+            const Positioned(top: 14, right: 16, child: _Titik(10, TemaAplikasi.limau)),
+            const Positioned(bottom: 20, left: 10, child: _Titik(7, Color(0xFFFCD34D))),
+            const Positioned(top: 34, left: 12, child: _Titik(5, TemaAplikasi.hijauPucat)),
+          ],
+        ),
+      );
 }
 
-class _KerangkaMuatState extends State<_KerangkaMuat> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 800),
-    lowerBound: .35,
-  )..repeat(reverse: true);
+class _Titik extends StatelessWidget {
+  const _Titik(this.ukuran, this.warna);
+
+  final double ukuran;
+  final Color warna;
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: ukuran, height: ukuran, decoration: BoxDecoration(color: warna, shape: BoxShape.circle));
+}
+
+/// Gerak naik-turun pelan untuk ilustrasi; diam bila kurangi gerak aktif.
+class _Melayang extends StatefulWidget {
+  const _Melayang({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Melayang> createState() => _MelayangState();
+}
+
+class _MelayangState extends State<_Melayang> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final diam = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (animasiBerulang && !diam) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+    } else {
+      _c.stop();
+    }
+  }
 
   @override
   void dispose() {
@@ -117,36 +198,157 @@ class _KerangkaMuatState extends State<_KerangkaMuat> with SingleTickerProviderS
     super.dispose();
   }
 
-  Widget _balok(double lebar, double tinggi) => Container(
-    width: lebar,
-    height: tinggi,
-    decoration: BoxDecoration(
-      color: TemaAplikasi.redup.withValues(alpha: .28),
-      borderRadius: BorderRadius.circular(8),
-    ),
-  );
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, child) => Transform.translate(
+          offset: Offset(0, -4 * Curves.easeInOut.transform(_c.value)),
+          child: child,
+        ),
+        child: widget.child,
+      );
+}
+
+/// Kilau yang berjalan di atas bentuk kerangka (seperti aplikasi belanja saat
+/// memuat). Bentuk di [child] cukup diberi warna padat; kilau hanya tampak di
+/// atas bentuk itu. Diam bila kurangi gerak aktif.
+///
+/// Sengaja tidak ikut [animasiBerulang]: kerangka hanya tampil selagi memuat,
+/// dan di test geraknya membuat pumpAndSettle menunggu sampai data datang.
+class Kilau extends StatefulWidget {
+  const Kilau({super.key, required this.child});
+
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _c,
-    child: Semantics(
-      label: 'Memuat',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+  State<Kilau> createState() => _KilauState();
+}
+
+class _KilauState extends State<Kilau> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final diam = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!diam) {
+      if (!_c.isAnimating) _c.repeat();
+    } else {
+      _c.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, child) => ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (kotak) => LinearGradient(
+            colors: const [Color(0xFFE6ECE8), Color(0xFFF6F9F7), Color(0xFFE6ECE8)],
+            stops: const [.1, .3, .45],
+            begin: const Alignment(-1, -.3),
+            end: const Alignment(1, .3),
+            transform: _GeserGradien(_c.value * 2.4 - 1.2),
+          ).createShader(kotak),
+          child: child,
+        ),
+        child: widget.child,
+      );
+}
+
+class _GeserGradien extends GradientTransform {
+  const _GeserGradien(this.persen);
+
+  final double persen;
+
+  @override
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) => Matrix4.translationValues(bounds.width * persen, 0, 0);
+}
+
+Widget _balok(double? lebar, double tinggi, {double sudut = 8}) => Container(
+      width: lebar,
+      height: tinggi,
+      decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(sudut)),
+    );
+
+/// Kerangka beberapa kartu daftar selagi halaman pertama dimuat.
+class KerangkaDaftar extends StatelessWidget {
+  const KerangkaDaftar({super.key, this.jumlah = 4});
+
+  final int jumlah;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Memuat',
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _balok(110, 12),
-            const SizedBox(height: 12),
-            _balok(190, 30),
-            const SizedBox(height: 12),
-            _balok(150, 12),
+            for (var i = 0; i < jumlah; i++)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: TemaAplikasi.garis),
+                ),
+                child: Kilau(
+                  child: Row(
+                    children: [
+                      Container(width: 44, height: 44, decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _balok(i.isEven ? 150 : 120, 12),
+                            const SizedBox(height: 8),
+                            _balok(null, 10),
+                            const SizedBox(height: 6),
+                            _balok(i.isEven ? 90 : 130, 10),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      _balok(54, 22, sudut: 11),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
-      ),
-    ),
-  );
+      );
+}
+
+/// Kerangka ringkas selagi data dimuat, pengganti lingkaran putar.
+class _KerangkaMuat extends StatelessWidget {
+  const _KerangkaMuat();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Memuat',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Kilau(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _balok(110, 12),
+                const SizedBox(height: 12),
+                _balok(190, 30),
+                const SizedBox(height: 12),
+                _balok(150, 12),
+              ],
+            ),
+          ),
+        ),
+      );
 }
 
 /// Ruang tambahan di akhir daftar agar item terakhir tidak tertutup FAB.
@@ -205,13 +407,25 @@ class DialogAplikasi extends StatelessWidget {
   }
 }
 
+/// Pesan singkat di bawah layar dengan ikon: centang hijau untuk sukses, tanda seru untuk gagal.
 void tampilPesan(BuildContext context, String pesan, {bool gagal = false, SnackBarAction? aksi}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(pesan),
-      backgroundColor: gagal ? Theme.of(context).colorScheme.error : null,
+      content: Row(
+        children: [
+          Icon(
+            gagal ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+            color: gagal ? Colors.white : TemaAplikasi.limau,
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(pesan)),
+        ],
+      ),
+      backgroundColor: gagal ? Theme.of(context).colorScheme.error : TemaAplikasi.hijauPekat,
       behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       action: aksi,
     ));
 }
@@ -220,7 +434,10 @@ void tampilPesan(BuildContext context, String pesan, {bool gagal = false, SnackB
 Future<bool> jalankan(BuildContext context, Future<void> Function() aksi, {String? sukses}) async {
   try {
     await aksi();
-    if (context.mounted && sukses != null) tampilPesan(context, sukses);
+    if (context.mounted && sukses != null) {
+      HapticFeedback.lightImpact();
+      tampilPesan(context, sukses);
+    }
     return true;
   } catch (e) {
     if (context.mounted) tampilPesan(context, pesanDari(e), gagal: true);

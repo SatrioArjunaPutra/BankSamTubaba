@@ -224,7 +224,7 @@ void main() {
     await _ketuk(tester, find.widgetWithText(FilledButton, 'Hapus akun saya'));
     await _ketuk(tester, find.widgetWithText(FilledButton, 'Hapus akun'));
 
-    expect(find.textContaining('Saldo Anda masih'), findsOneWidget);
+    expect(find.textContaining('Saldomu masih'), findsOneWidget);
     expect(find.text('Hapus akun'), findsWidgets);
   });
 
@@ -310,12 +310,8 @@ void main() {
     if (find.byIcon(Icons.radio_button_checked).evaluate().isEmpty) {
       await _ketuk(tester, find.byIcon(Icons.radio_button_off).first);
     }
-    await tester.enterText(
-      find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.prefixText == 'Rp ',
-      ),
-      '1000',
-    );
+    await tester.enterText(find.byKey(const Key('jumlah-tarik')), '1000');
+    await tester.pump();
     final ajukanDiDialog = find.descendant(
       of: find.byType(AlertDialog),
       matching: find.widgetWithText(FilledButton, 'Ajukan'),

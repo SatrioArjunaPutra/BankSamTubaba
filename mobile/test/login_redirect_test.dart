@@ -125,24 +125,28 @@ void main() {
       expect(find.byTooltip('Catat setoran'), findsOneWidget);
     });
 
-    testWidgets('bentor masuk ke daftar tugas', (tester) async {
+    testWidgets('bentor masuk ke beranda driver', (tester) async {
       await masuk(tester, 'bentor@demo.id', peran: 'Bentor');
-      expect(find.text('Tugas aktif'), findsOneWidget);
-      expect(find.text('Tugas aktif'), findsOneWidget);
+      expect(find.text('Jemput hari ini'), findsOneWidget);
+      expect(find.text('Online. Tugas baru dari bank sampah tetap bisa masuk.'), findsOneWidget);
     });
 
-    testWidgets('bentor memuat ulang tugas ketika berpindah riwayat', (
+    testWidgets('bentor berpindah ke Kinerja lalu kembali ke tugas', (
       tester,
     ) async {
       await masuk(tester, 'bentor@demo.id', peran: 'Bentor');
-      await tester.tap(find.byTooltip('Riwayat'));
+      await tester.tap(find.byTooltip('Kinerja'));
       await tester.pumpAndSettle();
       expect(find.text('Riwayat penjemputan'), findsOneWidget);
-      expect(find.textContaining('Belum ada tugas jemput.'), findsOneWidget);
-      await tester.tap(find.byTooltip('Tugas'));
+      expect(find.text('Hari ini'.toUpperCase()), findsOneWidget);
+      // Kartu performa dan grafik ada di atas riwayat, jadi gulir dulu
+      final riwayatKosong = find.textContaining('Belum ada penjemputan selesai');
+      await tester.scrollUntilVisible(riwayatKosong, 200, scrollable: find.byType(Scrollable).first);
+      expect(riwayatKosong, findsOneWidget);
+      await tester.tap(find.byTooltip('Beranda'));
       await tester.pumpAndSettle();
-      expect(find.text('Tugas aktif'), findsOneWidget);
-      expect(find.textContaining('Belum ada tugas jemput.'), findsNothing);
+      expect(find.text('Jemput hari ini'), findsOneWidget);
+      expect(find.text('Riwayat penjemputan'), findsNothing);
     });
 
     testWidgets('password salah tetap di login dengan pesan', (tester) async {

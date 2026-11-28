@@ -213,6 +213,9 @@ void main() {
     expect(repo.tipe, ['jual']);
     expect(repo.permintaan.single, isNotNull);
     expect(operator.dipanggil, 0);
+    expect(find.text('Setoran tercatat'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Selesai'));
+    await tester.pumpAndSettle();
     expect(find.text('Mulai'), findsOneWidget);
   });
 

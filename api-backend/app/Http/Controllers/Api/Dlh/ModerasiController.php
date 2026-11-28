@@ -30,7 +30,7 @@ class ModerasiController extends Controller
 
         $statusInput = $request->input('status');
 
-        $barang = PrelovedItem::with(['penjual:id,name,phone'])
+        $barang = PrelovedItem::with(['penjual:id,name,phone,foto_path'])
             // Hanya laporan yang masih perlu ditinjau, sama dengan isi daftar laporan
             ->withCount(['laporan' => fn ($q) => $q->where('status', StatusLaporan::Baru->value)])
             ->when($statusInput && $statusInput !== 'semua', fn ($q) => $q->where('status', $statusInput))
@@ -62,8 +62,8 @@ class ModerasiController extends Controller
         $status = $request->input('status', StatusLaporan::Baru->value);
         $saring = fn ($q) => $q->where('status', $status);
 
-        $barang = PrelovedItem::with('penjual:id,name')
-            ->with(['laporan' => fn ($q) => $saring($q)->with('pelapor:id,name')->latest()->latest('id')])
+        $barang = PrelovedItem::with('penjual:id,name,foto_path')
+            ->with(['laporan' => fn ($q) => $saring($q)->with('pelapor:id,name,foto_path')->latest()->latest('id')])
             ->withCount(['laporan' => $saring])
             ->withMax(['laporan as laporan_terbaru' => $saring], 'created_at')
             ->whereHas('laporan', $saring)
@@ -106,7 +106,7 @@ class ModerasiController extends Controller
 
         return $this->sukses(
             $status === StatusPreloved::Disembunyikan ? 'Barang berhasil disembunyikan (diban) dari warga.' : 'Barang ditampilkan kembali ke warga.',
-            new PrelovedResource($prelovedItem->load('penjual:id,name')),
+            new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')),
         );
     }
 

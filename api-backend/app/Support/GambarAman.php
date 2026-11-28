@@ -51,7 +51,7 @@ final class GambarAman
      *
      * @throws ValidationException jika bukan gambar valid atau resolusinya terlalu besar
      */
-    public static function bersihkan(UploadedFile $file, string $field = 'foto'): UploadedFile
+    public static function bersihkan(UploadedFile $file, string $field = 'foto', int $sisiTerpanjang = self::SISI_TERPANJANG): UploadedFile
     {
         self::pastikanTersedia();
 
@@ -82,7 +82,7 @@ final class GambarAman
             $gambar = self::luruskan($gambar, $path);
         }
 
-        $gambar = self::perkecil($gambar);
+        $gambar = self::perkecil($gambar, $sisiTerpanjang);
 
         $sementara = tempnam(sys_get_temp_dir(), 'foto-bersih-');
         imagesavealpha($gambar, true);
@@ -104,9 +104,9 @@ final class GambarAman
     /**
      * Bersihkan lalu simpan ke disk upload dengan nama acak. Mengembalikan path relatif.
      */
-    public static function simpan(UploadedFile $file, string $folder, string $field = 'foto'): string
+    public static function simpan(UploadedFile $file, string $folder, string $field = 'foto', int $sisiTerpanjang = self::SISI_TERPANJANG): string
     {
-        $bersih = self::bersihkan($file, $field);
+        $bersih = self::bersihkan($file, $field, $sisiTerpanjang);
 
         try {
             return $bersih->storeAs(
@@ -142,17 +142,17 @@ final class GambarAman
         return $tersimpan;
     }
 
-    private static function perkecil(GdImage $gambar): GdImage
+    private static function perkecil(GdImage $gambar, int $sisiTerpanjang): GdImage
     {
         $lebar = imagesx($gambar);
         $tinggi = imagesy($gambar);
         $terpanjang = max($lebar, $tinggi);
 
-        if ($terpanjang <= self::SISI_TERPANJANG) {
+        if ($terpanjang <= $sisiTerpanjang) {
             return $gambar;
         }
 
-        $skala = self::SISI_TERPANJANG / $terpanjang;
+        $skala = $sisiTerpanjang / $terpanjang;
         imagealphablending($gambar, false);
 
         return imagescale($gambar, max(1, (int) round($lebar * $skala)), max(1, (int) round($tinggi * $skala)), IMG_BICUBIC) ?: $gambar;

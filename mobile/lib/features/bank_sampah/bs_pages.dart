@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/daftar_berhalaman.dart';
 import '../../core/format.dart';
+import '../../core/foto_profil.dart';
 import '../../core/theme.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/models/operasional.dart';
@@ -42,7 +43,7 @@ class _AturHargaPageState extends ConsumerState<AturHargaPage> {
   Future<void> _simpan() async {
     final harga = <int, double>{
       for (final e in _input.entries)
-        if (_baca(e.value.text) != null) e.key: _baca(e.value.text)!,
+        if (angkaDariRibuan(e.value.text) != null) e.key: angkaDariRibuan(e.value.text)!.toDouble(),
     };
     if (harga.isEmpty) {
       tampilPesan(context, 'Isi minimal satu harga.', gagal: true);
@@ -116,13 +117,7 @@ class _AturHargaPageState extends ConsumerState<AturHargaPage> {
           for (final h in daftar) {
             _input.putIfAbsent(
               h.jenisSampahId,
-              () => TextEditingController(
-                text: h.hargaPerKg == null
-                    ? ''
-                    : h.hargaPerKg!.toStringAsFixed(
-                        h.hargaPerKg! % 1 == 0 ? 0 : 2,
-                      ),
-              ),
+              () => TextEditingController(text: teksRibuan(h.hargaPerKg)),
             );
           }
           final grup = <String, List<dynamic>>{};
@@ -211,11 +206,12 @@ class _AturHargaPageState extends ConsumerState<AturHargaPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 3),
-                                    const Text(
-                                      'Harga per kilogram',
+                                    Text(
+                                      g.value[i].hargaPerKg == null ? 'Belum diatur' : 'Per kilogram',
                                       style: TextStyle(
-                                        fontSize: 10,
-                                        color: TemaAplikasi.redup,
+                                        fontSize: 11,
+                                        fontWeight: g.value[i].hargaPerKg == null ? FontWeight.w700 : FontWeight.w400,
+                                        color: g.value[i].hargaPerKg == null ? TemaAplikasi.kuningTua : TemaAplikasi.redup,
                                       ),
                                     ),
                                   ],
@@ -226,25 +222,21 @@ class _AturHargaPageState extends ConsumerState<AturHargaPage> {
                                 width: 125,
                                 child: TextField(
                                   controller: _input[g.value[i].jenisSampahId],
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  inputFormatters: _angkaDesimal,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: const [FormatRibuan()],
                                   textAlign: TextAlign.right,
                                   style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
                                   ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Belum diatur',
+                                  decoration: const InputDecoration(
+                                    hintText: '0',
                                     prefixText: 'Rp ',
                                     suffixText: '/kg',
-                                    contentPadding: const EdgeInsets.symmetric(
+                                    contentPadding: EdgeInsets.symmetric(
                                       horizontal: 10,
                                       vertical: 12,
                                     ),
-                                    labelText: g.value[i].nama as String,
                                   ),
                                 ),
                               ),
@@ -304,16 +296,11 @@ class _PersetujuanPenarikanPageState
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'diajukan', label: Text('Menunggu')),
-                ButtonSegment(value: 'disetujui', label: Text('Disetujui')),
-                ButtonSegment(value: 'ditolak', label: Text('Ditolak')),
-              ],
-              selected: {_status},
-              onSelectionChanged: (s) => setState(() => _status = s.first),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SegmenReferensi<String>(
+              nilai: _status,
+              pilihan: const [('diajukan', 'Menunggu'), ('disetujui', 'Disetujui'), ('ditolak', 'Ditolak')],
+              onUbah: (s) => setState(() => _status = s),
             ),
           ),
           Expanded(
@@ -322,36 +309,79 @@ class _PersetujuanPenarikanPageState
               muat: (hal) => ref
                   .read(bankSampahRepositoryProvider)
                   .penarikan(_status, halaman: hal),
-              kosong: 'Tidak ada penarikan.',
+              kosong: switch (_status) {
+                'diajukan' => 'Tidak ada yang menunggu\nPermintaan tarik saldo dari nasabah akan muncul di sini.',
+                'disetujui' => 'Belum ada penarikan disetujui',
+                _ => 'Belum ada penarikan ditolak',
+              },
+              kosongGambar: 'dompet',
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               itemBuilder: (_, p, segarkan) => Card(
+                margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
+                          FotoProfil(nama: p.warga?.name, url: p.warga?.fotoUrl, ukuran: 44),
+                          const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              p.warga?.name ?? '-',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p.warga?.name ?? '-',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  [?p.warga?.phone, jadwalRamah(p.createdAt ?? DateTime.now())].join(' · '),
+                                  style: const TextStyle(fontSize: 12, color: TemaAplikasi.redup),
+                                ),
+                              ],
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             rupiah(p.jumlah),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),
-                      Text(
-                        '${p.warga?.phone ?? ''} · ${tanggalJam(p.createdAt)}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      // Saldo saat ini: pengelola tahu cukup atau tidak sebelum menyerahkan uang
+                      if (p.status == 'diajukan' && p.saldoNasabah != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: p.saldoKurang ? const Color(0xFFFEF3C7) : TemaAplikasi.hijauLembut,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                p.saldoKurang ? Icons.warning_amber_rounded : Icons.account_balance_wallet_outlined,
+                                size: 18,
+                                color: p.saldoKurang ? TemaAplikasi.kuningTua : TemaAplikasi.hijau,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  p.saldoKurang
+                                      ? 'Saldo ${rupiah(p.saldoNasabah!)} tidak cukup. Tolak atau minta warga mengajukan ulang.'
+                                      : 'Saldo ${rupiah(p.saldoNasabah!)} · sisa ${rupiah(p.saldoNasabah! - p.jumlah)} setelah disetujui',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: p.saldoKurang ? TemaAplikasi.kuningTua : TemaAplikasi.hijauPekat,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (p.status == 'diajukan')
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
@@ -365,7 +395,7 @@ class _PersetujuanPenarikanPageState
                               style: FilledButton.styleFrom(
                                 minimumSize: const Size(0, 40),
                               ),
-                              onPressed: () => _proses(p, true, segarkan),
+                              onPressed: p.saldoKurang ? null : () => _proses(p, true, segarkan),
                               child: const Text('Setujui'),
                             ),
                           ],
@@ -415,7 +445,8 @@ class _PenjualanPengepulPageState extends ConsumerState<PenjualanPengepulPage> {
         muat: (hal) => ref
             .read(bankSampahRepositoryProvider)
             .penjualanPengepul(halaman: hal),
-        kosong: 'Belum ada penjualan ke pengepul.',
+        kosong: 'Belum ada penjualan ke pengepul\nCatat penjualan saat sampah dari gudang dijual ke pengepul.',
+        kosongIkon: Icons.factory_outlined,
         adaFab: true,
         itemBuilder: (_, p, _) => Card(
           child: ListTile(
@@ -460,7 +491,7 @@ class _FormPengepulState extends ConsumerState<_FormPengepul> {
   Widget build(BuildContext context) {
     final jenis = ref.watch(hargaBsProvider);
     final berat = _baca(_berat.text) ?? 0;
-    final harga = _baca(_harga.text) ?? 0;
+    final harga = angkaDariRibuan(_harga.text) ?? 0;
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -511,10 +542,8 @@ class _FormPengepulState extends ConsumerState<_FormPengepul> {
               Expanded(
                 child: TextField(
                   controller: _harga,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: _angkaDesimal,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [FormatRibuan()],
                   decoration: const InputDecoration(
                     labelText: 'Harga/kg',
                     prefixText: 'Rp ',
@@ -538,7 +567,7 @@ class _FormPengepulState extends ConsumerState<_FormPengepul> {
                     _jenisId == null ||
                     _nama.text.trim().isEmpty ||
                     berat <= 0 ||
-                    _baca(_harga.text) == null
+                    angkaDariRibuan(_harga.text) == null
                 ? null
                 : () async {
                     setState(() => _menyimpan = true);

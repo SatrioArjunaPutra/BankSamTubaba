@@ -18,7 +18,7 @@ class EnsureAkunAktif
         $user = $request->user();
 
         if (! $user->is_aktif) {
-            return $this->tolak('Akun Anda dinonaktifkan. Hubungi pengelola.');
+            return $this->tolak('Akunmu dinonaktifkan. Hubungi pengelola.');
         }
 
         if ($user->terikatBankSampah()) {
@@ -27,7 +27,7 @@ class EnsureAkunAktif
             }
 
             if (! $user->bankSampah?->is_aktif) {
-                return $this->tolak('Bank sampah Anda sedang nonaktif. Hubungi DLH.');
+                return $this->tolak('Bank sampahmu sedang nonaktif. Hubungi DLH.');
             }
         }
 

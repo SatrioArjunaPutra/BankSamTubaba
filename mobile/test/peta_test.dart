@@ -134,6 +134,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byTooltip('Kelola'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Peta wilayah'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Peta wilayah'));

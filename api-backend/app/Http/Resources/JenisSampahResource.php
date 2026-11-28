@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\JenisSampah;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\JenisSampah
+ * @mixin JenisSampah
  */
 class JenisSampahResource extends JsonResource
 {
@@ -19,6 +20,7 @@ class JenisSampahResource extends JsonResource
             'id' => $this->id,
             'nama' => $this->nama,
             'satuan' => $this->satuan,
+            'panduan' => $this->panduan,
             'is_aktif' => $this->is_aktif,
         ];
     }

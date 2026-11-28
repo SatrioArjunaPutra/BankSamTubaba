@@ -13,15 +13,23 @@ enum Role {
 }
 
 class RingkasBank {
-  const RingkasBank({required this.id, required this.kode, required this.nama});
+  const RingkasBank({required this.id, required this.kode, required this.nama, this.fotoUrl});
 
   final int id;
   final String kode;
   final String nama;
 
+  /// Foto depan bank sampah dari pengelola; null bila belum ada.
+  final String? fotoUrl;
+
   static RingkasBank? dariJson(Object? json) {
     if (json is! Map) return null;
-    return RingkasBank(id: json['id'] as int, kode: '${json['kode']}', nama: '${json['nama']}');
+    return RingkasBank(
+      id: json['id'] as int,
+      kode: '${json['kode']}',
+      nama: '${json['nama']}',
+      fotoUrl: json['foto_url'] as String?,
+    );
   }
 }
 
@@ -32,6 +40,7 @@ class User {
     required this.email,
     required this.role,
     this.phone,
+    this.fotoUrl,
     this.bankSampah,
     this.alamat,
     this.lat,
@@ -43,6 +52,9 @@ class User {
   final String name;
   final String email;
   final String? phone;
+
+  /// Foto profil; null bila belum diunggah (avatar memakai inisial).
+  final String? fotoUrl;
   final Role role;
   final RingkasBank? bankSampah;
   final String? alamat;
@@ -58,6 +70,7 @@ class User {
         email: email,
         role: role,
         phone: phone,
+        fotoUrl: fotoUrl,
         bankSampah: bankSampah,
         alamat: alamat,
         lat: lat,
@@ -70,6 +83,7 @@ class User {
         name: '${json['name']}',
         email: '${json['email']}',
         phone: json['phone'] as String?,
+        fotoUrl: json['foto_url'] as String?,
         role: Role.dari(json['role'] as String?),
         bankSampah: RingkasBank.dariJson(json['bank_sampah']),
         alamat: json['alamat'] as String?,

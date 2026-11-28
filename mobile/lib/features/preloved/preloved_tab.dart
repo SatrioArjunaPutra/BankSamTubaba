@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/gerak.dart';
-import '../../core/komponen_ui.dart' show KotakIkon, corakTapis;
+import '../../core/komponen_ui.dart' show KotakIkon, kainTubaba;
 import '../../core/models/preloved.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -65,7 +66,8 @@ class PrelovedTabState extends ConsumerState<PrelovedTab> {
         ref.invalidate(_favoritRingkasProvider);
       },
       adaFab: true,
-      kosong: 'Belum ada barang. Jadilah yang pertama menjual!',
+      kosong: 'Belum ada barang\nJadilah yang pertama menjual barang tak terpakai.',
+      kosongGambar: 'preloved',
       header: [
         SliverToBoxAdapter(
           child: _HeaderPreloved(
@@ -112,7 +114,6 @@ class PrelovedTabState extends ConsumerState<PrelovedTab> {
               onKembali: segarkan,
             ),
           ),
-        SliverToBoxAdapter(child: _AjakanJual(onTap: () => _buka('/warga/preloved/jual'))),
         const SliverToBoxAdapter(child: JudulDeret('Barang terbaru', ikon: Icons.auto_awesome_outlined)),
       ],
     );
@@ -126,33 +127,31 @@ class _HeaderPreloved extends StatelessWidget {
   final VoidCallback onFavorit;
   final VoidCallback onToko;
 
+  /// Kepala kain penuh sampai bilah status, sama seperti tab lain.
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(color: TemaAplikasi.hijauPekat, image: corakTapis),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 12, 18),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Preloved Warga', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 2),
-                      Text('Barang bekas layak pakai dari warga sekitar', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                    ]),
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Container(
+          padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 14, 14, 20),
+          decoration: kainTubaba.copyWith(borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(
+                    header: true,
+                    child: const Text('Preloved', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
                   ),
-                  _TombolBulat(ikon: Icons.favorite_border, tooltip: 'Favorit saya', onTap: onFavorit),
-                  const SizedBox(width: 6),
-                  _TombolBulat(ikon: Icons.storefront_outlined, tooltip: 'Toko saya', onTap: onToko),
+                  const Text('Barang bekas layak pakai dari warga sekitar', style: TextStyle(color: Colors.white70, fontSize: 13)),
                 ]),
-                const SizedBox(height: 14),
-                Padding(padding: const EdgeInsets.only(right: 6), child: KotakCari(onTap: onCari, terang: true)),
-              ]),
-            ),
-          ),
+              ),
+              _TombolBulat(ikon: Icons.favorite_border, tooltip: 'Favorit saya', onTap: onFavorit),
+              const SizedBox(width: 6),
+              _TombolBulat(ikon: Icons.storefront_outlined, tooltip: 'Toko saya', onTap: onToko),
+            ]),
+            const SizedBox(height: 14),
+            Padding(padding: const EdgeInsets.only(right: 6), child: KotakCari(onTap: onCari, terang: true)),
+          ]),
         ),
       );
 }
@@ -243,43 +242,6 @@ class _TombolKategori extends StatelessWidget {
       );
 }
 
-class _AjakanJual extends StatelessWidget {
-  const _AjakanJual({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-        child: Material(
-          color: TemaAplikasi.hijauLembut,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: onTap,
-            child: const Padding(
-              padding: EdgeInsets.all(14),
-              child: Row(children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: TemaAplikasi.hijau,
-                  child: Icon(Icons.add_a_photo_outlined, color: Colors.white, size: 20),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Punya barang tak terpakai?', style: TextStyle(fontWeight: FontWeight.w800)),
-                    Text('Foto, beri harga, dan tunggu pembeli menghubungimu.', style: TextStyle(fontSize: 12, color: TemaAplikasi.redup)),
-                  ]),
-                ),
-                Icon(Icons.chevron_right, color: TemaAplikasi.hijau),
-              ]),
-            ),
-          ),
-        ),
-      );
-}
-
 class JudulDeret extends StatelessWidget {
   const JudulDeret(this.judul, {super.key, this.onLihatSemua, this.ikon, this.warnaIkon = TemaAplikasi.hijau});
 
@@ -341,6 +303,8 @@ class GridBarang extends StatefulWidget {
     required this.muat,
     this.header = const [],
     this.kosong = 'Belum ada barang.',
+    this.kosongIkon = Icons.storefront_outlined,
+    this.kosongGambar,
     this.adaFab = false,
     this.onSegarkan,
     this.onTotal,
@@ -349,6 +313,10 @@ class GridBarang extends StatefulWidget {
   final Future<Halaman<BarangPreloved>> Function(int halaman) muat;
   final List<Widget> header;
   final String kosong;
+
+  /// Ilustrasi keadaan kosong: ikon biasa atau nama ikon 3D.
+  final IconData kosongIkon;
+  final String? kosongGambar;
   final bool adaFab;
   final Future<void> Function()? onSegarkan;
 
@@ -431,7 +399,7 @@ class GridBarangState extends State<GridBarang> {
           if (_items.isEmpty && _galat != null)
             SliverToBoxAdapter(child: PesanGagal(pesan: _galat!, onUlang: segarkan))
           else if (_items.isEmpty && !_memuat)
-            SliverToBoxAdapter(child: Kosong(pesan: widget.kosong, ikon: Icons.storefront_outlined))
+            SliverToBoxAdapter(child: Kosong(pesan: widget.kosong, ikon: widget.kosongIkon, gambar: widget.kosongGambar))
           else
             SliverPadding(
               padding: bawah,

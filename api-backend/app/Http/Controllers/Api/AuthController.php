@@ -43,7 +43,7 @@ class AuthController extends Controller
         if (! $user->is_aktif) {
             return response()->json([
                 'status' => 'gagal',
-                'pesan' => 'Akun Anda dinonaktifkan. Hubungi pengelola.',
+                'pesan' => 'Akunmu dinonaktifkan. Hubungi pengelola.',
             ], 403);
         }
 

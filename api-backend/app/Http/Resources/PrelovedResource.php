@@ -30,6 +30,7 @@ class PrelovedResource extends JsonResource
                 'id' => $this->penjual->id,
                 'name' => $this->penjual->name,
                 'phone' => $this->penjual->phone ?? null,
+                'foto_url' => $this->penjual->fotoUrl(),
             ]),
             'milik_saya' => (int) $request->user()?->id === (int) $this->penjual_id,
             'jumlah_laporan' => $this->whenCounted('laporan'),

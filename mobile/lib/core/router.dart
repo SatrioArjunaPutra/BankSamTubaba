@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/akun/akun_pages.dart';
+import '../features/akun/bantuan_pages.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/auth_pages.dart';
 import '../features/bank_sampah/bs_pages.dart';
@@ -17,12 +18,20 @@ import '../features/preloved/preloved_pages.dart';
 import '../features/warga/warga_pages.dart';
 import '../features/warga/warga_shell.dart';
 import '../features/warga/donasi_page.dart';
+import '../features/warga/panduan_pilah_page.dart';
+import '../features/warga/pencapaian_page.dart';
 import 'daftar_berhalaman.dart';
 import 'repositories.dart';
 import 'models/preloved.dart';
 import 'models/transaksi.dart';
 import 'models/user.dart';
 import '../features/pemberitahuan/pemberitahuan_pages.dart';
+import '../features/jemput/chat_jemput_page.dart';
+import '../features/jemput/lacak_bentor_page.dart';
+import '../features/bank_sampah/gudang_pages.dart';
+import '../features/bank_sampah/nasabah_pages.dart';
+import '../features/bank_sampah/kelola_bentor_page.dart';
+import '../features/bank_sampah/riwayat_setoran_page.dart';
 
 /// Halaman awal tiap role.
 String berandaRole(Role role) => switch (role) {
@@ -85,6 +94,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: 'perangkat', builder: (_, _) => const PerangkatPage()),
           GoRoute(path: 'hapus', builder: (_, _) => const HapusAkunPage()),
           GoRoute(path: 'privasi', builder: (_, _) => const KebijakanPrivasiPage()),
+          GoRoute(path: 'bantuan', builder: (_, _) => const PusatBantuanPage()),
+          GoRoute(path: 'tentang', builder: (_, _) => const TentangAplikasiPage()),
           GoRoute(path: 'pemberitahuan', builder: (_, _) => const PemberitahuanPage()),
         ],
       ),
@@ -101,13 +112,16 @@ final routerProvider = Provider<GoRouter>((ref) {
                 body: DaftarBerhalaman<Setoran>(
                   muat: (hal) =>
                       ref.read(wargaRepositoryProvider).setoran(halaman: hal),
-                  kosong: 'Belum ada transaksi.',
+                  kosong: 'Belum ada transaksi\nSetoran dan donasi sampahmu akan tercatat di sini.',
+                  kosongGambar: 'setor',
                   itemBuilder: (_, s, _) => KartuSetoran(setoran: s),
                 ),
               ),
             ),
           ),
           GoRoute(path: 'cari', builder: (_, _) => const CariBankPage()),
+          GoRoute(path: 'panduan', builder: (_, _) => const PanduanPilahPage()),
+          GoRoute(path: 'pencapaian', builder: (_, _) => const PencapaianPage()),
           GoRoute(path: 'berita', builder: (_, _) => const DaftarBeritaPage()),
           GoRoute(
             path: 'berita/:id',
@@ -118,6 +132,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'bank/:id',
             builder: (_, s) =>
                 DetailBankPage(id: int.parse(s.pathParameters['id']!)),
+          ),
+          GoRoute(
+            path: 'jemput/:id/lacak',
+            builder: (_, s) => LacakBentorPage(penjemputanId: int.parse(s.pathParameters['id']!)),
+          ),
+          GoRoute(
+            path: 'jemput/:id/chat',
+            builder: (_, s) => ChatJemputPage(penjemputanId: int.parse(s.pathParameters['id']!), peranSaya: 'warga'),
           ),
           GoRoute(
             path: 'jemput/baru',
@@ -176,8 +198,24 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (_, s) =>
                 CatatSetoranPage(penjemputan: s.extra as Penjemputan?),
           ),
+          GoRoute(path: 'setoran', builder: (_, _) => const RiwayatSetoranBsPage()),
+          GoRoute(path: 'bentor', builder: (_, _) => const KelolaBentorPage()),
           GoRoute(path: 'harga', builder: (_, _) => const AturHargaPage()),
+          GoRoute(path: 'stok', builder: (_, _) => const StokGudangPage()),
+          GoRoute(path: 'profil-bank', builder: (_, _) => const ProfilBankPage()),
+          GoRoute(
+            path: 'nasabah/:id',
+            builder: (_, s) => BukuTabunganPage(wargaId: int.parse(s.pathParameters['id']!)),
+          ),
+          GoRoute(path: 'kas', builder: (_, _) => const BukuKasPage()),
+          GoRoute(path: 'laporan', builder: (_, _) => const LaporanBulananPage()),
+          GoRoute(
+            path: 'jemput/:id/lacak',
+            builder: (_, s) => LacakBentorPage(penjemputanId: int.parse(s.pathParameters['id']!)),
+          ),
           GoRoute(path: 'peta', builder: (_, _) => const PetaBankBsPage()),
+          GoRoute(path: 'armada', builder: (_, _) => const PetaArmadaPage()),
+          GoRoute(path: 'kinerja-bentor', builder: (_, _) => const KinerjaBentorPage()),
           GoRoute(
             path: 'penarikan',
             builder: (_, _) => const PersetujuanPenarikanPage(),
@@ -196,9 +234,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/bentor',
         builder: (_, _) => const BentorBerandaPage(),
         routes: [
+          GoRoute(path: 'bantuan', builder: (_, _) => const BantuanBentorPage()),
           GoRoute(
             path: 'tugas/:id',
             builder: (_, s) => DetailTugasPage(tugas: s.extra as Penjemputan),
+          ),
+          GoRoute(
+            path: 'tugas/:id/chat',
+            builder: (_, s) => ChatJemputPage(penjemputanId: int.parse(s.pathParameters['id']!), peranSaya: 'bentor'),
           ),
           GoRoute(
             path: 'tugas/:id/timbang',

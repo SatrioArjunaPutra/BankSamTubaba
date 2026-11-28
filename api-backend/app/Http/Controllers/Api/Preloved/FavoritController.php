@@ -19,7 +19,7 @@ class FavoritController extends Controller
     {
         $warga = $request->user();
         // select() harus sebelum denganFavorit(), kalau tidak kolom hitungan favorit ikut tertimpa
-        $barang = PrelovedItem::with('penjual:id,name')
+        $barang = PrelovedItem::with('penjual:id,name,foto_path')
             ->select('preloved_items.*')
             ->denganFavorit($warga)
             ->join('preloved_favorit as simpan', fn ($j) => $j->on('simpan.preloved_item_id', '=', 'preloved_items.id')
@@ -40,7 +40,7 @@ class FavoritController extends Controller
         $warga = $request->user();
 
         if ($prelovedItem->milik($warga)) {
-            throw ValidationException::withMessages(['barang' => 'Anda tidak bisa memfavoritkan barang sendiri.']);
+            throw ValidationException::withMessages(['barang' => 'Kamu tidak bisa memfavoritkan barang sendiri.']);
         }
 
         if ($prelovedItem->status !== StatusPreloved::Tersedia) {
@@ -53,7 +53,7 @@ class FavoritController extends Controller
             // Kiriman bersamaan dari akun yang sama: barang sudah tersimpan
         }
 
-        return $this->sukses('Barang disimpan ke favorit.', new PrelovedResource($prelovedItem->load('penjual:id,name')->muatFavorit($warga)));
+        return $this->sukses('Barang disimpan ke favorit.', new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')->muatFavorit($warga)));
     }
 
     public function hapus(Request $request, PrelovedItem $prelovedItem)
@@ -62,6 +62,6 @@ class FavoritController extends Controller
         $warga = $request->user();
         $prelovedItem->favoritOleh()->detach($warga->id);
 
-        return $this->sukses('Barang dihapus dari favorit.', new PrelovedResource($prelovedItem->load('penjual:id,name')->muatFavorit($warga)));
+        return $this->sukses('Barang dihapus dari favorit.', new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')->muatFavorit($warga)));
     }
 }

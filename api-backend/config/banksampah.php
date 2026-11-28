@@ -39,6 +39,19 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Rahasia Cron
+    |--------------------------------------------------------------------------
+    |
+    | Vercel tidak menjalankan scheduler Laravel. Vercel Cron memanggil
+    | GET /api/cron/pangkas dengan header "Authorization: Bearer <CRON_SECRET>".
+    | Kosong = endpoint dimatikan (404).
+    |
+    */
+
+    'cron_secret' => env('CRON_SECRET'),
+
     'seed' => [
         'admin_email' => env('SEED_ADMIN_EMAIL'),
         'admin_password' => env('SEED_ADMIN_PASSWORD'),

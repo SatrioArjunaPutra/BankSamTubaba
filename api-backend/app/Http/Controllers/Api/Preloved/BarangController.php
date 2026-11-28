@@ -25,7 +25,7 @@ class BarangController extends Controller
     // Hanya barang tersedia; barang milik sendiri yang lain ada di /preloved/saya
     public function index(DaftarBarangRequest $request)
     {
-        $barang = PrelovedItem::with('penjual:id,name')
+        $barang = PrelovedItem::with('penjual:id,name,foto_path')
             ->denganFavorit($request->user())
             ->where('status', StatusPreloved::Tersedia->value)
             ->when($request->filled('kategori'), fn ($q) => $q->where('kategori', $request->string('kategori')))
@@ -50,7 +50,7 @@ class BarangController extends Controller
 
     public function saya(Request $request)
     {
-        $barang = PrelovedItem::with('penjual:id,name')
+        $barang = PrelovedItem::with('penjual:id,name,foto_path')
             ->denganFavorit($request->user())
             ->where('penjual_id', $request->user()->id)
             ->latest()
@@ -58,7 +58,7 @@ class BarangController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return $this->daftar(PrelovedResource::collection($barang), 'Barang Anda berhasil dimuat.');
+        return $this->daftar(PrelovedResource::collection($barang), 'Barangmu berhasil dimuat.');
     }
 
     public function show(Request $request, PrelovedItem $prelovedItem)
@@ -66,7 +66,7 @@ class BarangController extends Controller
         // Barang disembunyikan dijawab 404 agar keberadaannya tidak terlihat
         abort_unless(Gate::allows('lihat', $prelovedItem), 404);
 
-        return $this->sukses('Detail barang berhasil dimuat.', new PrelovedResource($prelovedItem->load('penjual:id,name')->muatFavorit($request->user())));
+        return $this->sukses('Detail barang berhasil dimuat.', new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')->muatFavorit($request->user())));
     }
 
     public function store(SimpanBarangRequest $request)
@@ -85,7 +85,7 @@ class BarangController extends Controller
             throw $e;
         }
 
-        return $this->sukses('Barang berhasil dipasang.', new PrelovedResource($barang->refresh()->load('penjual:id,name')), 201);
+        return $this->sukses('Barang berhasil dipasang.', new PrelovedResource($barang->refresh()->load('penjual:id,name,foto_path')), 201);
     }
 
     public function update(SimpanBarangRequest $request, PrelovedItem $prelovedItem)
@@ -103,7 +103,7 @@ class BarangController extends Controller
             $prelovedItem->save();
         }
 
-        return $this->sukses('Barang berhasil diperbarui.', new PrelovedResource($prelovedItem->load('penjual:id,name')));
+        return $this->sukses('Barang berhasil diperbarui.', new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')));
     }
 
     public function destroy(PrelovedItem $prelovedItem)
@@ -127,7 +127,7 @@ class BarangController extends Controller
         $prelovedItem->status = StatusPreloved::Terjual;
         $prelovedItem->save();
 
-        return $this->sukses('Barang ditandai terjual.', new PrelovedResource($prelovedItem->load('penjual:id,name')));
+        return $this->sukses('Barang ditandai terjual.', new PrelovedResource($prelovedItem->load('penjual:id,name,foto_path')));
     }
 
     // Lapor ulang oleh orang yang sama memperbarui alasan (bukan laporan baru)
@@ -138,7 +138,7 @@ class BarangController extends Controller
         $data = $request->validate(['alasan' => ['required', 'string', 'min:5', 'max:500']]);
 
         if ($prelovedItem->milik($request->user())) {
-            throw ValidationException::withMessages(['alasan' => 'Anda tidak bisa melaporkan barang sendiri.']);
+            throw ValidationException::withMessages(['alasan' => 'Kamu tidak bisa melaporkan barang sendiri.']);
         }
 
         // Satu akun hanya sekali per barang. Dua kiriman bersamaan ditahan indeks unique di database.
@@ -147,7 +147,7 @@ class BarangController extends Controller
             $laporan->status = StatusLaporan::Baru;
             DB::transaction(fn () => $laporan->save());
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['alasan' => 'Anda sudah melaporkan barang ini.']);
+            throw ValidationException::withMessages(['alasan' => 'Kamu sudah melaporkan barang ini.']);
         }
 
         return $this->sukses('Laporan terkirim. Terima kasih, DLH akan meninjau barang ini.', null, 201);

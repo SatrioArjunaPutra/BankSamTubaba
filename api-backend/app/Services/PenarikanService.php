@@ -30,7 +30,7 @@ class PenarikanService
 
             if ($jumlahSen > $saldoSen) {
                 throw ValidationException::withMessages([
-                    'jumlah' => 'Saldo tidak mencukupi. Saldo Anda di bank sampah ini '.Uang::rupiah($saldoSen / 100).'.',
+                    'jumlah' => 'Saldo tidak mencukupi. Saldomu di bank sampah ini '.Uang::rupiah($saldoSen / 100).'.',
                 ]);
             }
 

@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Armada;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\Armada
+ * @mixin Armada
  */
 class ArmadaResource extends JsonResource
 {
@@ -24,6 +25,7 @@ class ArmadaResource extends JsonResource
                 'name' => $this->driver->name,
                 'phone' => $this->driver->phone,
                 'email' => $this->driver->email,
+                'foto_url' => $this->driver->fotoUrl(),
                 'is_aktif' => $this->driver->is_aktif,
             ]),
             'plat_nomor' => $this->plat_nomor,

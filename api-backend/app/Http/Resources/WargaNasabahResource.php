@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -9,7 +10,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * Hasil cari warga oleh operator, dengan saldo warga di bank sampah operator
  * (kolom saldo_di_bank dari subquery; 0 jika belum pernah menyetor).
  *
- * @mixin \App\Models\User
+ * @mixin User
  */
 class WargaNasabahResource extends JsonResource
 {
@@ -25,6 +26,7 @@ class WargaNasabahResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'foto_url' => $this->fotoUrl(),
             // Alamat hanya untuk nasabah bank ini (warga lain ditemukan lewat HP/email persis)
             'alamat' => $sudahNasabah ? $this->alamat : null,
             'saldo' => (float) ($this->saldo_di_bank ?? 0),

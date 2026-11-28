@@ -144,13 +144,18 @@ void main() {
       expect((await wargaRepo.setoran()).items.first.items, isNotEmpty);
       expect((await wargaRepo.penjemputan()).items, isNotEmpty);
       expect((await bs.setoran()).items, isNotEmpty);
+      // Penjualan tidak boleh melebihi stok gudang (setoran 2,5 kg di atas)
       await bs.catatPenjualanPengepul({
         'nama_pengepul': 'Uji',
         'jenis_sampah_id': plastik.jenisSampahId,
-        'berat_kg': 10,
+        'berat_kg': 2,
         'harga_per_kg': 3500,
       });
-      expect((await bs.penjualanPengepul()).items.first.total, 35000);
+      expect((await bs.penjualanPengepul()).items.first.total, 7000);
+      expect(await bs.stok(), isNotEmpty);
+      final bulan = DateTime.now();
+      final kas = await bs.kas('${bulan.year}-${bulan.month.toString().padLeft(2, '0')}');
+      expect(kas.pemasukan, greaterThanOrEqualTo(7000));
     },
     skip: _url.isEmpty
         ? 'Set --dart-define=KONTRAK_API_URL untuk menjalankan'

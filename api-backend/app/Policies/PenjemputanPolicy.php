@@ -20,6 +20,12 @@ class PenjemputanPolicy
         return $user->hasRole(UserRole::Warga) && (int) $penjemputan->warga_id === (int) $user->id;
     }
 
+    // Warga: menilai penjemputannya sendiri
+    public function nilai(User $user, Penjemputan $penjemputan): bool
+    {
+        return $this->batal($user, $penjemputan);
+    }
+
     // Bentor: hanya tugas yang armada-nya miliknya
     public function jalankan(User $user, Penjemputan $penjemputan): bool
     {

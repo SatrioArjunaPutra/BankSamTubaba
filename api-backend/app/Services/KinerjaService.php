@@ -63,6 +63,7 @@ class KinerjaService
             ->select('bank_sampah_id')
             ->selectRaw('count(*) as jemput_selesai')
             ->selectRaw('avg('.SqlWaktu::selisihJam('selesai_at', 'created_at').') as rata2_jam')
+            ->selectRaw('avg(rating) as rata2_rating, count(rating) as jumlah_rating')
             ->get()
             ->keyBy('bank_sampah_id');
 
@@ -88,6 +89,9 @@ class KinerjaService
                 'nilai_setoran' => (float) ($setoran[$b->id]->nilai_setoran ?? 0),
                 'jemput_selesai' => (int) ($jemput[$b->id]->jemput_selesai ?? 0),
                 'rata2_waktu_jemput_jam' => isset($jemput[$b->id]) ? round((float) $jemput[$b->id]->rata2_jam, 2) : null,
+                // Penilaian warga atas jemputan yang selesai dalam rentang ini
+                'rata2_rating' => ($jemput[$b->id]->jumlah_rating ?? 0) > 0 ? round((float) $jemput[$b->id]->rata2_rating, 1) : null,
+                'jumlah_rating' => (int) ($jemput[$b->id]->jumlah_rating ?? 0),
                 'jemput_aktif' => (int) ($jemputAktif[$b->id] ?? 0),
             ])
             ->sortByDesc('total_kg')

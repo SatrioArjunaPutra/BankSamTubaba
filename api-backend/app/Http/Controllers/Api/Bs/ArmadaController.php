@@ -9,11 +9,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Bs\BuatBentorRequest;
 use App\Http\Requests\Bs\SimpanArmadaRequest;
 use App\Http\Requests\UbahStatusAkunRequest;
+use App\Http\Resources\ArmadaPengelolaResource;
 use App\Http\Resources\ArmadaResource;
 use App\Http\Resources\UserResource;
 use App\Models\Armada;
 use App\Models\User;
 use App\Services\AkunService;
+use App\Services\KinerjaBentorService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -21,13 +24,22 @@ use Illuminate\Validation\ValidationException;
 
 class ArmadaController extends Controller
 {
-    public function index(Request $request)
+    /**
+     * Armada bank ini untuk tab Jemput, peta armada, dan penugasan pintar: status,
+     * tugas berjalan, posisi selama online, angka hari ini, dan nilai bulan ini.
+     */
+    public function index(Request $request, KinerjaBentorService $kinerja)
     {
         $armada = Armada::milik($request->user())
             ->with('driver')
             ->withCount('tugasAktif')
             ->orderBy('plat_nomor')
             ->get();
+
+        $sekarang = CarbonImmutable::now('Asia/Jakarta');
+        $ids = $armada->modelKeys();
+        $hariIni = $kinerja->untukArmada($ids, $sekarang->startOfDay(), $sekarang->endOfDay());
+        $bulanIni = $kinerja->untukArmada($ids, $sekarang->startOfMonth(), $sekarang->endOfMonth());
 
         // Bentor bank ini yang belum punya armada, untuk pilihan saat tambah armada
         $tanpaArmada = User::where('role', UserRole::Bentor->value)
@@ -37,7 +49,7 @@ class ArmadaController extends Controller
             ->get();
 
         return $this->sukses('Daftar armada berhasil dimuat.', [
-            'armada' => ArmadaResource::collection($armada),
+            'armada' => $armada->map(fn (Armada $a) => new ArmadaPengelolaResource($a, $hariIni[$a->id], $bulanIni[$a->id]))->values(),
             'bentor_tanpa_armada' => UserResource::collection($tanpaArmada),
         ]);
     }
@@ -63,11 +75,16 @@ class ArmadaController extends Controller
     {
         Gate::authorize('kelola', $armada);
 
-        if ($request->validated('status') === StatusArmada::Nonaktif->value) {
+        $nonaktif = $request->validated('status') === StatusArmada::Nonaktif->value;
+        if ($nonaktif) {
             $this->pastikanTidakSedangMenjemput($armada);
         }
 
         $armada->update($request->validated());
+        // Armada nonaktif tidak lagi membagikan posisinya
+        if ($nonaktif) {
+            $armada->hapusLokasi();
+        }
 
         return $this->sukses('Armada berhasil diperbarui.', new ArmadaResource($armada->load('driver')));
     }

@@ -14,6 +14,7 @@ use App\Models\PrelovedItem;
 use App\Models\User;
 use App\Support\Uang;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -89,13 +90,15 @@ class AkunService
      */
     public function hapusWarga(User $warga): void
     {
+        $fotoLama = $warga->foto_path;
+
         DB::transaction(function () use ($warga) {
             // Kunci saldo agar setoran yang masuk bersamaan tidak lolos tanpa terlihat
             $sisaSaldo = (float) Nasabah::where('warga_id', $warga->id)->lockForUpdate()->get()->sum('saldo');
 
             if ($sisaSaldo > 0) {
                 throw ValidationException::withMessages([
-                    'akun' => 'Saldo Anda masih '.Uang::rupiah($sisaSaldo).'. Tarik saldo terlebih dahulu sebelum menghapus akun.',
+                    'akun' => 'Saldomu masih '.Uang::rupiah($sisaSaldo).'. Tarik saldo terlebih dahulu sebelum menghapus akun.',
                 ]);
             }
 
@@ -121,6 +124,7 @@ class AkunService
                 'email' => 'terhapus-'.$warga->id.'-'.Str::lower(Str::random(12)).'@akun-terhapus.invalid',
                 'phone' => null,
                 'alamat' => null,
+                'foto_path' => null,
                 'lat' => null,
                 'lng' => null,
                 'password' => Str::random(40),
@@ -130,5 +134,10 @@ class AkunService
             ])->save();
             $warga->tokens()->delete();
         });
+
+        // Foto profil ikut dihapus setelah akun berhasil dianonimkan
+        if ($fotoLama) {
+            Storage::disk(config('filesystems.upload_disk'))->delete($fotoLama);
+        }
     }
 }

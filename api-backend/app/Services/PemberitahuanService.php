@@ -10,11 +10,13 @@ use App\Models\BankSampah;
 use App\Models\Pemberitahuan;
 use App\Models\Penarikan;
 use App\Models\Penjemputan;
+use App\Models\PesanJemput;
 use App\Models\PrelovedItem;
 use App\Models\Setoran;
 use App\Models\User;
 use App\Support\Uang;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 /**
  * Semua teks pemberitahuan ada di sini. Dipanggil dari service lain di dalam
@@ -52,10 +54,70 @@ class PemberitahuanService
             "Alasan: {$jemput->alasan_tolak}", ['penjemputan' => $jemput->id]);
     }
 
+    public function tugasDialihkan(Penjemputan $jemput, int $bentorLamaId): void
+    {
+        $this->kirim($bentorLamaId, 'tugas_dialihkan', 'Tugas dialihkan',
+            "Penjemputan {$this->namaWarga($jemput->warga_id)} di {$jemput->alamat} dialihkan ke bentor lain.",
+            ['tugas' => $jemput->id]);
+    }
+
+    public function tugasDibatalkan(Penjemputan $jemput, int $bentorId): void
+    {
+        $this->kirim($bentorId, 'tugas_dibatalkan', 'Tugas dibatalkan',
+            "Penjemputan {$this->namaWarga($jemput->warga_id)} dibatalkan bank sampah. Alasan: {$jemput->alasan_tolak}",
+            ['tugas' => $jemput->id]);
+    }
+
+    public function kendalaJemput(Penjemputan $jemput, User $bentor): void
+    {
+        $alasan = $jemput->kendala_alasan?->label() ?? 'Kendala';
+        $catatan = $jemput->kendala_catatan ? " ({$jemput->kendala_catatan})" : '';
+
+        $this->kirim($jemput->warga_id, 'jemput_kendala', 'Penjemputan tertunda',
+            "Bentor melaporkan: {$alasan}{$catatan}. Bank sampah akan menjadwalkan ulang.",
+            ['penjemputan' => $jemput->id]);
+        $this->kePengelola($jemput->bank_sampah_id, 'jemput_kendala', 'Penjemputan perlu dijadwalkan ulang',
+            "{$bentor->name} melaporkan {$alasan}{$catatan} di {$jemput->alamat}.",
+            ['penjemputan' => $jemput->id]);
+    }
+
+    /** Bentor selalu dikabari; pengelola hanya bila nilainya rendah dan perlu ditindaklanjuti. */
+    public function jemputDinilai(Penjemputan $jemput): void
+    {
+        $bintang = "{$jemput->rating} dari 5";
+        $ulasan = $jemput->ulasan ? " \"{$jemput->ulasan}\"" : '';
+        $driverId = $jemput->armada?->driver_id;
+
+        if ($driverId) {
+            $this->kirim($driverId, 'jemput_dinilai', 'Penilaian dari warga',
+                "Warga memberi nilai {$bintang} untuk penjemputan di {$jemput->alamat}.{$ulasan}",
+                ['penjemputan' => $jemput->id]);
+        }
+        if ($jemput->rating <= 2) {
+            $this->kePengelola($jemput->bank_sampah_id, 'jemput_dinilai', 'Penilaian rendah dari warga',
+                "Penjemputan di {$jemput->alamat} dinilai {$bintang}.{$ulasan}",
+                ['penjemputan' => $jemput->id]);
+        }
+    }
+
+    public function tugasDiterima(Penjemputan $jemput): void
+    {
+        $nama = $jemput->armada?->driver?->name ?? 'Bentor';
+        $this->kirim($jemput->warga_id, 'jemput_diterima', 'Bentor sudah menerima tugas',
+            "{$nama} sudah menerima tugas jemputmu dan akan datang sesuai jadwal.", ['penjemputan' => $jemput->id]);
+    }
+
     public function bentorMenuju(Penjemputan $jemput): void
     {
         $this->kirim($jemput->warga_id, 'jemput_menuju', 'Bentor sedang menuju',
             'Siapkan sampahmu, bentor sedang dalam perjalanan ke lokasimu.', ['penjemputan' => $jemput->id]);
+    }
+
+    public function bentorSampai(Penjemputan $jemput): void
+    {
+        $nama = $jemput->armada?->driver?->name ?? 'Bentor';
+        $this->kirim($jemput->warga_id, 'jemput_sampai', 'Bentor sudah sampai',
+            "{$nama} sudah sampai di lokasimu. Serahkan sampahmu untuk ditimbang.", ['penjemputan' => $jemput->id]);
     }
 
     public function sampahDiambil(Penjemputan $jemput): void
@@ -127,6 +189,47 @@ class PemberitahuanService
     {
         $this->kirim($barang->penjual_id, 'barang_disembunyikan', 'Barangmu disembunyikan',
             "\"{$barang->judul}\" disembunyikan DLH karena tidak sesuai aturan preloved.", ['preloved' => $barang->id]);
+    }
+
+    /**
+     * Pesan beruntun dalam satu penjemputan digabung menjadi satu pemberitahuan
+     * belum dibaca yang isinya diperbarui ke pesan terakhir.
+     */
+    public function pesanJemput(PesanJemput $pesan, User $pengirim, int $penerimaId): void
+    {
+        $judul = "Pesan dari {$pengirim->name}";
+        $isi = mb_strimwidth($pesan->isi, 0, 500, '…');
+        $lama = $this->belumDibacaPesanJemput($penerimaId, (int) $pesan->penjemputan_id)->first();
+
+        if ($lama) {
+            $lama->forceFill(['judul' => $judul, 'isi' => $isi])->save();
+
+            return;
+        }
+
+        $this->kirim($penerimaId, 'pesan_jemput', $judul, $isi, ['pesan_jemput' => (int) $pesan->penjemputan_id]);
+    }
+
+    /** Dipanggil saat penerima membuka percakapan. */
+    public function bacaPesanJemput(int $userId, int $penjemputanId): void
+    {
+        $this->belumDibacaPesanJemput($userId, $penjemputanId)
+            ->each(fn (Pemberitahuan $p) => $p->forceFill(['dibaca_at' => now()])->save());
+    }
+
+    /**
+     * Disaring di PHP agar sama di SQLite dan PostgreSQL (perbandingan JSON berbeda tipe).
+     *
+     * @return Collection<int, Pemberitahuan>
+     */
+    private function belumDibacaPesanJemput(int $userId, int $penjemputanId): Collection
+    {
+        return Pemberitahuan::where('user_id', $userId)
+            ->where('jenis', 'pesan_jemput')
+            ->whereNull('dibaca_at')
+            ->get()
+            ->filter(fn (Pemberitahuan $p) => (int) ($p->tujuan['pesan_jemput'] ?? 0) === $penjemputanId)
+            ->values();
     }
 
     /**

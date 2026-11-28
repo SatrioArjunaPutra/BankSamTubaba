@@ -7,7 +7,7 @@ import FilterPeriode from '../components/FilterPeriode';
 import { queryPeriode } from '../utils/periode';
 import GrafikTren from '../components/GrafikTren';
 import { GagalMuat, JudulHalaman, Kartu, Kosong, Pilihan, SkeletonBaris } from '../components/ui';
-import { formatAngka, formatKg, formatRupiah } from '../utils/format';
+import { formatAngka, formatDurasiJam, formatKg, formatRupiah } from '../utils/format';
 
 const BARIS_HP = 10;
 
@@ -17,7 +17,10 @@ const KOLOM = [
   ['nasabah_aktif', 'Nasabah aktif', formatAngka],
   ['nilai_setoran', 'Nilai setoran', formatRupiah],
   ['jemput_selesai', 'Jemput selesai', formatAngka],
-  ['rata2_waktu_jemput_jam', 'Rata² jemput', (v) => (v === null ? '-' : `${v.toLocaleString('id-ID')} jam`)],
+  // Spasi tak terputus agar "7 jam 46 mnt" tidak terlipat di kolom sempit
+  ['rata2_waktu_jemput_jam', 'Rata² jemput', (v) => formatDurasiJam(v).replaceAll(' ', '\u00a0')],
+  // Rata-rata bintang dari warga untuk jemputan yang selesai di periode ini
+  ['rata2_rating', 'Nilai warga', (v) => (v == null ? '-' : `★ ${v.toLocaleString('id-ID')}`)],
 ];
 
 export default function Kinerja() {
@@ -80,7 +83,7 @@ export default function Kinerja() {
         ) : baris.length === 0 ? (
           <Kosong judul="Belum ada bank sampah aktif" />
         ) : (
-          <table className={`w-full text-sm min-w-[760px] tabel-kartu tiga-kolom batasi-hp ${semuaBaris ? 'semua' : ''}`}>
+          <table className={`w-full text-sm min-w-[860px] tabel-kartu tiga-kolom batasi-hp ${semuaBaris ? 'semua' : ''}`}>
             <thead>
               <tr className="text-left text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-zinc-400 border-b border-slate-200 dark:border-white/10">
                 <th className="py-2 pr-2 w-10">#</th>

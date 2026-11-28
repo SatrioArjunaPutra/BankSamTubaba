@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/format.dart';
+import '../../core/foto_profil.dart';
 import '../../core/models/preloved.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -226,14 +227,8 @@ class _DetailBarangPageState extends ConsumerState<DetailBarangPage> {
                 const SizedBox(height: 16),
                 Card(
                   child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: TemaAplikasi.hijauLembut,
-                      child: Text(
-                        (b.penjual?.name.trim().isNotEmpty ?? false) ? b.penjual!.name.trim()[0].toUpperCase() : '?',
-                        style: const TextStyle(fontWeight: FontWeight.w800, color: TemaAplikasi.hijauPekat),
-                      ),
-                    ),
-                    title: Text(b.milikSaya ? 'Barang Anda' : (b.penjual?.name ?? '-'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    leading: FotoProfil(nama: b.penjual?.name, url: b.penjual?.fotoUrl, ukuran: 44),
+                    title: Text(b.milikSaya ? 'Barangmu' : (b.penjual?.name ?? '-'), style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text('Dipasang ${tanggal(b.createdAt)}'),
                   ),
                 ),

@@ -3,19 +3,23 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/config.dart';
 import '../../core/daftar_berhalaman.dart';
+import '../../core/foto_profil.dart';
 import '../../core/format.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/logo_aplikasi.dart';
+import '../../core/profil_ui.dart';
 import '../../core/models/bank_sampah.dart';
 import '../../core/models/transaksi.dart';
 import '../../core/repositories.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../akun/akun_pages.dart';
 import '../auth/auth_controller.dart';
 import '../berita/berita_pages.dart';
+import '../jemput/penilaian_jemput.dart';
 import '../berita/berita_repository.dart';
 import '../preloved/chat_pages.dart';
 import '../preloved/preloved_tab.dart';
@@ -23,7 +27,7 @@ import 'warga_providers.dart';
 import '../pemberitahuan/pemberitahuan_pages.dart';
 import '../../core/models/pemberitahuan.dart';
 
-/// Kerangka warga: Beranda, Jemput, Preloved, Chat, Akun.
+/// Kerangka warga: Beranda, Pesan, Jemput, Preloved, Profil.
 class WargaShell extends ConsumerStatefulWidget {
   const WargaShell({super.key});
 
@@ -42,14 +46,8 @@ class _WargaShellState extends ConsumerState<WargaShell> {
     }
   }
 
-  static const _judul = [
-    'Bank Sampah Tubaba',
-    'Penjemputan',
-    'Preloved',
-    'Chat',
-    'Akun',
-    'Riwayat transaksi',
-  ];
+  /// Pesan belum dibaca (bentor + preloved) untuk angka di tab Pesan.
+  int _belumDibaca = 0;
 
   Future<void> _mintaJemput() async {
     final dibuat = await context.push<bool>('/warga/jemput/baru');
@@ -61,7 +59,9 @@ class _WargaShellState extends ConsumerState<WargaShell> {
 
   /// Buka halaman yang dirujuk pemberitahuan warga.
   void _bukaPemberitahuan(Pemberitahuan p) {
-    if (p.tujuan.containsKey('penjemputan')) {
+    if (p.tujuan['pesan_jemput'] case final id?) {
+      context.push('/warga/jemput/$id/chat');
+    } else if (p.tujuan.containsKey('penjemputan')) {
       setState(() => _tab = 1);
       _daftarJemput.currentState?.segarkan();
     } else if (p.tujuan.containsKey('setoran')) {
@@ -82,43 +82,38 @@ class _WargaShellState extends ConsumerState<WargaShell> {
         mintaJemput: _mintaJemput,
         bukaPemberitahuan: _bukaPemberitahuan,
       ),
-      DaftarJemputWarga(daftarKey: _daftarJemput),
-      PrelovedTab(key: _preloved),
-      DaftarChatTab(aktif: _tab == 3),
-      const ProfilWarga(),
-      DaftarBerhalaman<Setoran>(
-        muat: (hal) => ref.read(wargaRepositoryProvider).setoran(halaman: hal),
-        kosong: 'Belum ada transaksi.',
-        itemBuilder: (_, s, _) => KartuSetoran(setoran: s),
+      Column(
+        children: [
+          const KepalaKain(judul: 'Penjemputan', keterangan: 'Status permintaan jemput sampahmu'),
+          Expanded(child: DaftarJemputWarga(daftarKey: _daftarJemput, onMintaJemput: _mintaJemput)),
+        ],
       ),
+      PrelovedTab(key: _preloved),
+      Column(
+        children: [
+          const KepalaKain(judul: 'Pesan', keterangan: 'Chat dengan bentor dan sesama warga'),
+          Expanded(
+            child: DaftarChatTab(
+              aktif: _tab == 3,
+              sertakanJemput: true,
+              onBelumDibaca: (n) {
+                if (n != _belumDibaca) setState(() => _belumDibaca = n);
+              },
+            ),
+          ),
+        ],
+      ),
+      const ProfilWarga(),
     ];
 
     return Scaffold(
       extendBody: true,
-      // Beranda memakai header hijau sendiri yang menyatu dengan bilah status
-      appBar: _tab == 0
-          ? null
-          : AppBar(
-              title: Text(_tab == 4 ? 'Profil' : _judul[_tab]),
-              actions: [
-                if (_tab == 2)
-                  IconButton(
-                    tooltip: 'Chat dan tawaran',
-                    onPressed: () => setState(() => _tab = 3),
-                    icon: const Icon(Icons.chat_bubble_outline),
-                  ),
-              ],
-            ),
+      // Tiap tab memakai kepala kain sendiri yang menyatu dengan bilah status
       body: PindahTab(
         indeks: _tab,
         child: IndexedStack(index: _tab, children: halaman),
       ),
       floatingActionButton: switch (_tab) {
-        1 => FloatingActionButton.extended(
-          onPressed: _mintaJemput,
-          icon: const Icon(Icons.add_location_alt),
-          label: const Text('Minta Jemput'),
-        ),
         2 => FloatingActionButton.extended(
           onPressed: _jualBarang,
           icon: const Icon(Icons.add_a_photo_outlined),
@@ -128,7 +123,7 @@ class _WargaShellState extends ConsumerState<WargaShell> {
       },
       bottomNavigationBar: NavigasiPill(
         index: switch (_tab) {
-          5 => 1,
+          3 => 1,
           1 => 2,
           2 => 3,
           4 => 4,
@@ -140,12 +135,13 @@ class _WargaShellState extends ConsumerState<WargaShell> {
           if (i == 2) {
             _mintaJemput();
           } else {
-            setState(() => _tab = [0, 5, 1, 2, 4][i]);
+            setState(() => _tab = [0, 3, 1, 2, 4][i]);
           }
         },
+        angka: {1: _belumDibaca},
         tujuan: const [
           (ikon: Icons.home_outlined, label: 'Beranda'),
-          (ikon: Icons.history, label: 'Riwayat'),
+          (ikon: Icons.chat_bubble_outline, label: 'Pesan'),
           (ikon: Icons.local_shipping_outlined, label: 'Pesan jemput sampah'),
           (ikon: Icons.storefront_outlined, label: 'Preloved'),
           (ikon: Icons.person_outline, label: 'Profil'),
@@ -217,24 +213,24 @@ class _BerandaWargaState extends ConsumerState<BerandaWarga> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _MenuKotak(
+                      MenuKotak(
                         label: 'Cara setor',
                         gambar: 'setor',
                         onTap: () => _bukaCaraSetor(context, mintaJemput: mintaJemput),
                       ),
-                      _MenuKotak(
+                      MenuKotak(
                         label: 'Donasi',
                         gambar: 'donasi',
                         onTap: () => context.push('/warga/donasi'),
                       ),
                       // Satu-satunya jalan ke daftar status jemput; tombol Jemput di navigasi membuat permintaan baru
-                      _MenuKotak(
-                        label: 'Status jemput',
+                      MenuKotak(
+                        label: 'Jemputan',
                         gambar: 'jemput',
                         onTap: widget.bukaPenjemputan,
                       ),
-                      _MenuKotak(
-                        label: 'Harga sampah',
+                      MenuKotak(
+                        label: 'Cek harga',
                         gambar: 'dompet',
                         onTap: _lihatHarga,
                       ),
@@ -251,7 +247,7 @@ class _BerandaWargaState extends ConsumerState<BerandaWarga> {
                     judul: 'Sampah menumpuk? Minta dijemput dari rumah',
                     isi: 'Pilih bank sampah, tandai lokasi, lalu bentor datang menjemput.',
                     tombol: 'Minta jemput',
-                    warna: const [TemaAplikasi.hijauPekat, TemaAplikasi.hijau],
+                    kain: true,
                     ikon: Icons.local_shipping_outlined,
                     onTap: mintaJemput,
                   ),
@@ -265,7 +261,7 @@ class _BerandaWargaState extends ConsumerState<BerandaWarga> {
                     judul: 'Barang tak terpakai bisa jadi uang',
                     isi: 'Foto barangnya, beri harga, dan tunggu pembeli menghubungimu.',
                     tombol: 'Jual barang',
-                    warna: const [TemaAplikasi.hijau, TemaAplikasi.hijauSedang],
+                    kain: false,
                     ikon: Icons.sell_outlined,
                     onTap: () => context.push('/warga/preloved/jual'),
                   ),
@@ -295,37 +291,8 @@ class _HeaderBeranda extends ConsumerWidget {
       value: SystemUiOverlayStyle.light,
       child: Stack(
         children: [
-          Container(
-            height: atas + 300,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [TemaAplikasi.hijau, TemaAplikasi.hijauSedang],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-            child: Stack(
-              children: [
-                // Lingkaran samar sebagai hiasan, seperti header aplikasi layanan desa
-                Positioned(
-                  top: -60,
-                  right: -50,
-                  child: _Lingkaran(ukuran: 210, alpha: .10),
-                ),
-                Positioned(
-                  top: atas + 150,
-                  right: 60,
-                  child: _Lingkaran(ukuran: 120, alpha: .07),
-                ),
-                const Positioned.fill(
-                  child: Opacity(
-                    opacity: .10,
-                    child: DecoratedBox(decoration: BoxDecoration(image: corakTapis)),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          // Kain corak Tubaba sampai bilah status, sama dengan web
+          Container(height: atas + 300, decoration: kainTubaba),
           Padding(
             padding: EdgeInsets.fromLTRB(20, atas + 12, 20, 0),
             child: Column(
@@ -370,16 +337,6 @@ class _HeaderBeranda extends ConsumerWidget {
                       color: Colors.white,
                       shape: const CircleBorder(),
                       child: LoncengPemberitahuan(onBuka: bukaPemberitahuan),
-                    ),
-                    const SizedBox(width: 8),
-                    Material(
-                      color: Colors.white,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'Chat dan tawaran',
-                        onPressed: () => context.push('/warga/chat'),
-                        icon: const Icon(Icons.chat_bubble_outline, color: TemaAplikasi.hijauPekat),
-                      ),
                     ),
                   ],
                 ),
@@ -470,20 +427,6 @@ class _HeaderBeranda extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _Lingkaran extends StatelessWidget {
-  const _Lingkaran({required this.ukuran, required this.alpha});
-
-  final double ukuran;
-  final double alpha;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: ukuran,
-        height: ukuran,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: alpha)),
-      );
 }
 
 /// Satu langkah menabung sampah di header: ikon dan label dalam pil gelap tipis.
@@ -650,48 +593,6 @@ class _KartuSapaan extends ConsumerWidget {
   }
 }
 
-/// Menu berupa kotak ilustrasi 3D dengan label di bawahnya.
-class _MenuKotak extends StatelessWidget {
-  const _MenuKotak({required this.gambar, required this.label, required this.onTap});
-
-  final String gambar;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-        // container: tiap menu jadi tombol tersendiri bagi pembaca layar, tidak tergabung satu baris
-        child: Semantics(
-          container: true,
-          button: true,
-          label: label,
-          excludeSemantics: true,
-          onTap: onTap,
-          child: TekanSkala(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: Column(
-                  children: [
-                    KotakIkon(gambar: gambar),
-                    const SizedBox(height: 8),
-                    Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
 /// Banner ajakan bergradasi dengan label kecil, judul, dan tombol putih.
 class _BannerAjakan extends StatelessWidget {
   const _BannerAjakan({
@@ -700,7 +601,7 @@ class _BannerAjakan extends StatelessWidget {
     required this.judul,
     required this.isi,
     required this.tombol,
-    required this.warna,
+    required this.kain,
     required this.ikon,
     required this.onTap,
   });
@@ -710,23 +611,30 @@ class _BannerAjakan extends StatelessWidget {
   final String judul;
   final String isi;
   final String tombol;
-  final List<Color> warna;
+
+  /// true: kain corak Tubaba gelap; false: kain versi terang agar tidak bertumpuk dua bidang hijau tua.
+  final bool kain;
   final IconData ikon;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  Widget build(BuildContext context) {
+    final teks = kain ? Colors.white : TemaAplikasi.hijauPekat;
+    return ClipRRect(
         borderRadius: BorderRadius.circular(22),
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: warna, begin: Alignment.topLeft, end: Alignment.bottomRight),
-          ),
+          decoration: kain
+              ? kainTubaba
+              : kainTubabaTerang.copyWith(
+                  border: Border.all(color: TemaAplikasi.hijauPucat),
+                  borderRadius: BorderRadius.circular(22),
+                ),
           child: Stack(
             children: [
               Positioned(
                 right: -18,
                 bottom: -18,
-                child: Icon(ikon, size: 120, color: Colors.white.withValues(alpha: .10)),
+                child: Icon(ikon, size: 120, color: teks.withValues(alpha: kain ? .10 : .07)),
               ),
               Padding(
                 padding: const EdgeInsets.all(18),
@@ -737,22 +645,33 @@ class _BannerAjakan extends StatelessWidget {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        _Label(label, latar: TemaAplikasi.limau, warna: TemaAplikasi.hijauPekat),
-                        _Label(labelKedua, latar: Colors.white.withValues(alpha: .18), warna: Colors.white),
+                        _Label(
+                          label,
+                          latar: kain ? TemaAplikasi.limau : TemaAplikasi.hijauPekat,
+                          warna: kain ? TemaAplikasi.hijauPekat : TemaAplikasi.limau,
+                        ),
+                        _Label(
+                          labelKedua,
+                          latar: kain ? Colors.white.withValues(alpha: .18) : Colors.white,
+                          warna: teks,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     Text(
                       judul,
-                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, height: 1.25),
+                      style: TextStyle(color: teks, fontSize: 18, fontWeight: FontWeight.w800, height: 1.25),
                     ),
                     const SizedBox(height: 4),
-                    Text(isi, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    Text(
+                      isi,
+                      style: TextStyle(color: kain ? Colors.white70 : TemaAplikasi.redup, fontSize: 12.5),
+                    ),
                     const SizedBox(height: 14),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: warna.first,
+                        backgroundColor: kain ? Colors.white : TemaAplikasi.hijauPekat,
+                        foregroundColor: kain ? TemaAplikasi.hijauPekat : Colors.white,
                         minimumSize: const Size(0, 42),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
@@ -768,6 +687,7 @@ class _BannerAjakan extends StatelessWidget {
           ),
         ),
       );
+  }
 }
 
 class _Label extends StatelessWidget {
@@ -935,179 +855,213 @@ class ProfilWarga extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).value;
     final saldo = ref.watch(saldoProvider);
-    return ListView(
-      padding: paddingAman(context, dasar: const EdgeInsets.all(20)),
-      children: [
-        Row(
-          children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: TemaAplikasi.hijauLembut,
-              child: Text(
-                user?.name.isNotEmpty == true ? user!.name[0] : 'W',
-                style: const TextStyle(
-                  color: TemaAplikasi.hijauPekat,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 22,
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    user?.name ?? 'Warga',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 20,
-                    ),
-                  ),
-                  Text(
-                    user?.phone ?? user?.email ?? '',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: TemaAplikasi.redup,
-                    ),
-                  ),
-                  const Text(
-                    'Warga · Bank Sampah Tubaba',
-                    style: TextStyle(fontSize: 11, color: TemaAplikasi.redup),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Ubah profil',
-              onPressed: () => context.push('/akun'),
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        JudulBagian(
-          'Saldo per bank sampah',
-          aksi: 'Riwayat',
-          onTap: () => context.push('/warga/riwayat'),
-        ),
-        const SizedBox(height: 10),
-        TampilanAsync(
-          nilai: saldo,
-          onUlang: () => ref.invalidate(saldoProvider),
-          data: (s) => Card(
+    final daftar = saldo.value?.daftar ?? const <Saldo>[];
+    final jumlahBank = daftar.length;
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(saldoProvider);
+        await ref.read(saldoProvider.future);
+      },
+      child: ListView(
+        padding: paddingAman(context, dasar: const EdgeInsets.only(bottom: 24)),
+        children: [
+          KepalaProfil(
+            nama: user?.name ?? 'Warga',
+            keterangan: user?.phone ?? user?.email ?? '',
+            label: ['Warga', if (jumlahBank > 0) 'Nasabah di $jumlahBank bank sampah'],
+            fotoUrl: user?.fotoUrl,
+            onUbahFoto: () => ubahFotoProfil(context, ref),
+            onUbah: () => context.push('/akun'),
+            kartu: _KartuSaldoProfil(total: saldo.value?.total),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (s.daftar.isEmpty)
-                  const ListTile(
-                    title: Text(
-                      'Belum ada saldo',
-                      style: TextStyle(fontSize: 13),
+                if (user != null && user.lat == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: KartuAjakan(
+                      ikon: Icons.add_location_alt_outlined,
+                      warna: TemaAplikasi.kuningTua,
+                      latar: const Color(0xFFFEF3C7),
+                      judul: 'Titik rumah belum ditandai',
+                      keterangan: 'Tandai agar bentor mudah menemukan rumahmu.',
+                      onTap: () => context.push('/akun'),
                     ),
-                    subtitle: Text('Setor sampah untuk mulai menabung.'),
                   ),
-                for (final b in s.daftar)
-                  ListTile(
-                    leading: const Icon(Icons.storefront_outlined),
-                    title: Text(
-                      b.bankSampah?.nama ?? 'Bank sampah',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    trailing: Text(
-                      rupiah(b.saldo),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
-                    onTap: () => context.push('/warga/penarikan'),
+                const Padding(
+                  padding: EdgeInsets.only(top: 22, left: 4, bottom: 8),
+                  child: Text(
+                    'SALDO PER BANK SAMPAH',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6, color: TemaAplikasi.redup),
                   ),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: TemaAplikasi.garis)),
+                ),
+                TampilanAsync(
+                  nilai: saldo,
+                  onUlang: () => ref.invalidate(saldoProvider),
+                  data: (s) => Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: s.daftar.isEmpty
+                        ? const ListTile(
+                            title: Text('Belum ada saldo', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            subtitle: Text('Setor sampah ke bank sampah untuk mulai menabung.'),
+                          )
+                        : Column(
+                            children: [
+                              for (final (i, b) in s.daftar.indexed) ...[
+                                if (i > 0) const Divider(height: 1, indent: 64),
+                                _BarisSaldoBank(saldo: b),
+                              ],
+                            ],
+                          ),
                   ),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Total saldo',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      Text(
-                        rupiah(s.total),
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ],
+                ),
+                GrupPengaturan('Akun', [
+                  ButirPengaturan(
+                    Icons.emoji_events_outlined,
+                    'Pencapaianku',
+                    keterangan: 'Total sampah yang disetor dan lencana',
+                    onTap: () => context.push('/warga/pencapaian'),
+                  ),
+                  ButirPengaturan(Icons.person_outline, 'Ubah profil', onTap: () => context.push('/akun')),
+                  ButirPengaturan(
+                    Icons.location_on_outlined,
+                    'Alamat dan titik jemput',
+                    keterangan: user?.alamat,
+                    onTap: () => context.push('/akun'),
+                  ),
+                ]),
+                GrupPengaturan('Keamanan', [
+                  ButirPengaturan(Icons.lock_outline, 'Ganti password', onTap: () => context.push('/akun/password')),
+                  ButirPengaturan(
+                    Icons.devices_outlined,
+                    'Perangkat aktif',
+                    keterangan: 'Lihat dan keluarkan perangkat lain',
+                    onTap: () => context.push('/akun/perangkat'),
+                  ),
+                ]),
+                GrupPengaturan('Bantuan', [
+                  ButirPengaturan(
+                    Icons.live_help_outlined,
+                    'Pusat bantuan',
+                    keterangan: 'Menabung, tarik saldo, jemput, dan preloved',
+                    onTap: () => context.push('/akun/bantuan'),
+                  ),
+                  ButirPengaturan(
+                    Icons.help_outline,
+                    'Cara menabung sampah',
+                    onTap: () => _bukaCaraSetor(context, mintaJemput: () => context.push('/warga/jemput/baru')),
+                  ),
+                  ButirPengaturan(
+                    Icons.support_agent_outlined,
+                    'Hubungi bank sampah',
+                    keterangan: 'Termasuk untuk reset password',
+                    onTap: () => _pilihBankDihubungi(context, daftar),
+                  ),
+                ]),
+                GrupPengaturan('Privasi dan data', [
+                  ButirPengaturan(Icons.privacy_tip_outlined, 'Kebijakan privasi', onTap: () => context.push('/akun/privasi')),
+                  ButirPengaturan(Icons.info_outline, 'Tentang aplikasi', onTap: () => context.push('/akun/tentang')),
+                  ButirPengaturan(Icons.delete_outline, 'Hapus akun', onTap: () => context.push('/akun/hapus')),
+                ]),
+                KakiProfil(onKeluar: () => ref.read(authProvider.notifier).logout()),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Total saldo dengan jalan pintas tarik saldo dan riwayat.
+class _KartuSaldoProfil extends StatelessWidget {
+  const _KartuSaldoProfil({required this.total});
+
+  final double? total;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(color: TemaAplikasi.hijauLembut, borderRadius: BorderRadius.circular(14)),
+            child: Image.asset('assets/illustrations/ikon/dompet.png', excludeFromSemantics: true),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Total saldo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TemaAplikasi.redup)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    total == null ? '…' : rupiah(total),
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.5, color: TemaAplikasi.hijauPekat),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-        _GrupPengaturan('Akun', [
-          _ButirPengaturan(Icons.person_outline, 'Ubah profil', onTap: () => context.push('/akun')),
-          _ButirPengaturan(
-            Icons.location_on_outlined,
-            'Alamat dan titik jemput',
-            keterangan: user?.lat == null ? 'Titik rumah belum ditandai' : null,
-            onTap: () => context.push('/akun'),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Row(
+        children: [
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => context.push('/warga/penarikan'),
+              icon: const Icon(Icons.north_east, size: 18),
+              label: const Text('Tarik saldo'),
+            ),
           ),
-        ]),
-        _GrupPengaturan('Keamanan', [
-          _ButirPengaturan(Icons.lock_outline, 'Ganti password', onTap: () => context.push('/akun/password')),
-          _ButirPengaturan(
-            Icons.devices_outlined,
-            'Perangkat aktif',
-            keterangan: 'Lihat dan keluarkan perangkat lain',
-            onTap: () => context.push('/akun/perangkat'),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => context.push('/warga/riwayat'),
+              icon: const Icon(Icons.history, size: 18),
+              label: const Text('Riwayat'),
+            ),
           ),
-        ]),
-        _GrupPengaturan('Bantuan', [
-          _ButirPengaturan(
-            Icons.help_outline,
-            'Cara menabung sampah',
-            onTap: () => _bukaCaraSetor(context, mintaJemput: () => context.push('/warga/jemput/baru')),
-          ),
-          _ButirPengaturan(
-            Icons.support_agent_outlined,
-            'Hubungi bank sampah',
-            keterangan: 'Termasuk untuk reset password',
-            onTap: () => _pilihBankDihubungi(context, saldo.value?.daftar ?? const []),
-          ),
-        ]),
-        _GrupPengaturan('Privasi dan data', [
-          _ButirPengaturan(Icons.privacy_tip_outlined, 'Kebijakan privasi', onTap: () => context.push('/akun/privasi')),
-          _ButirPengaturan(
-            Icons.delete_outline,
-            'Hapus akun',
-            bahaya: true,
-            onTap: () => context.push('/akun/hapus'),
-          ),
-        ]),
-        const _GrupPengaturan('Tentang', [
-          _ButirPengaturan(Icons.info_outline, 'Bank Sampah Tubaba', keterangan: 'Versi $versiAplikasi'),
-        ]),
-        const SizedBox(height: 18),
-        OutlinedButton.icon(
-          onPressed: () async {
-            if (await konfirmasi(
-              context,
-              'Keluar?',
-              'Anda perlu login lagi untuk memakai aplikasi.',
-              ya: 'Keluar',
-            )) {
-              await ref.read(authProvider.notifier).logout();
-            }
-          },
-          icon: const Icon(Icons.logout),
-          label: const Text('Keluar'),
-        ),
-      ],
+        ],
+      ),
+    ],
+  );
+}
+
+/// Satu bank tempat warga menabung; saldo Rp 0 ditampilkan redup.
+class _BarisSaldoBank extends StatelessWidget {
+  const _BarisSaldoBank({required this.saldo});
+
+  final Saldo saldo;
+
+  @override
+  Widget build(BuildContext context) {
+    final kosong = saldo.saldo <= 0;
+    return ListTile(
+      onTap: () => context.push('/warga/bank/${saldo.bankSampahId}'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      leading: FotoBank(url: saldo.bankSampah?.fotoUrl, ukuran: 38, redup: kosong),
+      title: Text(
+        saldo.bankSampah?.nama ?? 'Bank sampah',
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: kosong ? TemaAplikasi.redup : null),
+      ),
+      trailing: Text(
+        rupiah(saldo.saldo),
+        style: TextStyle(fontWeight: FontWeight.w800, color: kosong ? TemaAplikasi.redup : TemaAplikasi.hijauPekat),
+      ),
     );
   }
 }
@@ -1126,7 +1080,7 @@ class _KartuBankTerdekat extends ConsumerWidget {
           ikon: Icons.add_location_alt_outlined,
           warna: const Color(0xFFB45309),
           latar: const Color(0xFFFEF3C7),
-          judul: 'Tandai titik rumah Anda',
+          judul: 'Tandai titik rumahmu',
           keterangan: 'Agar jarak ke bank sampah terdekat bisa dihitung.',
           onTap: () => context.push('/akun'),
         ),
@@ -1141,7 +1095,7 @@ class _KartuBankTerdekat extends ConsumerWidget {
         warna: TemaAplikasi.hijau,
         latar: TemaAplikasi.hijauLembut,
         judul: bank.nama,
-        keterangan: 'Bank sampah terdekat, ${jarakKm(bank.jarakKm ?? 0)} dari rumah Anda.',
+        keterangan: 'Bank sampah terdekat, ${jarakKm(bank.jarakKm ?? 0)} dari rumahmu.',
         onTap: () => context.push('/warga/bank/${bank.id}'),
       ),
     );
@@ -1255,10 +1209,48 @@ class KartuSetoran extends StatelessWidget {
   }
 }
 
+/// Satu baris keterangan berikon kecil di kartu penjemputan.
+class _BarisInfo extends StatelessWidget {
+  const _BarisInfo(this.ikon, this.teks, {this.tebal = false});
+
+  final IconData ikon;
+  final String teks;
+  final bool tebal;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(ikon, size: 16, color: tebal ? TemaAplikasi.hijau : TemaAplikasi.redup),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                teks,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.35,
+                  fontWeight: tebal ? FontWeight.w700 : FontWeight.w400,
+                  color: tebal ? TemaAplikasi.hijauPekat : TemaAplikasi.teks,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 class DaftarJemputWarga extends ConsumerWidget {
-  const DaftarJemputWarga({super.key, this.daftarKey});
+  const DaftarJemputWarga({super.key, this.daftarKey, this.onMintaJemput});
 
   final GlobalKey<DaftarBerhalamanState<Penjemputan>>? daftarKey;
+
+  /// Tombol di keadaan kosong; tombol Jemput di navigasi tetap jalan utamanya.
+  final VoidCallback? onMintaJemput;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1266,8 +1258,10 @@ class DaftarJemputWarga extends ConsumerWidget {
       key: daftarKey,
       muat: (hal) =>
           ref.read(wargaRepositoryProvider).penjemputan(halaman: hal),
-      kosong: 'Belum ada permintaan jemput.\nKetuk "Minta Jemput" untuk mengajukan.',
-      adaFab: true,
+      kosong: 'Belum ada permintaan jemput\nSampah menumpuk di rumah? Bentor bank sampah bisa menjemputnya.',
+      kosongGambar: 'jemput',
+      kosongAksi: onMintaJemput == null ? null : 'Minta jemput',
+      onKosongAksi: onMintaJemput,
       itemBuilder: (context, p, segarkan) => Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1283,24 +1277,94 @@ class DaftarJemputWarga extends ConsumerWidget {
                     ),
                   ),
                   LabelStatus(
-                    labelStatusJemput[p.status] ?? p.status,
+                    p.sudahSampai ? 'Bentor sudah sampai' : (labelStatusJemput[p.status] ?? p.status),
                     warna: warnaStatus(p.status),
                   ),
                 ],
               ),
+              _TahapJemputWarga(status: p.status, sampai: p.sudahSampai),
               const SizedBox(height: 6),
-              Text(p.alamat),
-              Text(
-                'Diajukan ${tanggalJam(p.createdAt)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-              if (p.jadwalAt != null) Text('Jadwal: ${tanggalJam(p.jadwalAt)}'),
-              if (p.driver != null)
+              _BarisInfo(Icons.place_outlined, p.alamat),
+              if (p.createdAt != null) _BarisInfo(Icons.schedule_outlined, 'Diajukan ${jadwalRamah(p.createdAt!)}'),
+              if (p.jadwalAt != null)
+                _BarisInfo(
+                  Icons.event_available_outlined,
+                  // Hitung mundur hanya selagi bentor belum datang
+                  'Jadwal ${jadwalRamah(p.jadwalAt!)}'
+                  '${const {'dijadwalkan', 'menuju'}.contains(p.status) && !p.sudahSampai ? ' · ${sisaWaktu(p.jadwalAt!)}' : ''}',
+                  tebal: true,
+                ),
+              if (p.status == 'dijadwalkan' && p.diterimaAt != null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle, size: 16, color: TemaAplikasi.hijau),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Bentor sudah menerima tugasmu',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TemaAplikasi.hijau),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // Seperti "driver sudah tiba": warga diminta menyerahkan sampahnya
+              if (p.sudahSampai)
+                Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(color: TemaAplikasi.hijauLembut, borderRadius: BorderRadius.circular(12)),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.where_to_vote, size: 18, color: TemaAplikasi.hijau),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Bentor sudah sampai di lokasimu. Serahkan sampahmu untuk ditimbang.',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TemaAplikasi.hijauPekat),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (p.driver != null && _bisaHubungiBentor(p))
+                _KontakBentor(penjemputan: p)
+              else if (p.driver != null)
                 Text('Bentor: ${p.driver!.name} (${p.platNomor ?? '-'})'),
+              if (p.status == 'diajukan' && p.kendala != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Penjemputan tertunda: ${p.kendala}. Bank sampah akan menjadwalkan ulang.',
+                    style: const TextStyle(fontSize: 12.5, color: TemaAplikasi.kuningTua),
+                  ),
+                ),
               if (p.alasanTolak != null)
                 Text(
                   'Alasan ditolak: ${p.alasanTolak}',
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              if (p.rating != null)
+                RingkasPenilaian(rating: p.rating!, ulasan: p.ulasan)
+              else if (p.status == 'selesai')
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final nilai = await mintaPenilaian(context);
+                      if (nilai == null || !context.mounted) return;
+                      final ok = await jalankan(
+                        context,
+                        () => ref.read(wargaRepositoryProvider).nilaiJemput(p.id, nilai.rating, nilai.ulasan),
+                        sukses: 'Terima kasih atas penilaianmu.',
+                      );
+                      if (ok) segarkan();
+                    },
+                    icon: const Icon(Icons.star_outline_rounded),
+                    label: const Text('Beri nilai'),
+                  ),
                 ),
               if (p.status == 'diajukan')
                 Align(
@@ -1335,6 +1399,75 @@ class DaftarJemputWarga extends ConsumerWidget {
   }
 }
 
+/// Pelacak lima tahap penjemputan untuk warga, seperti pelacak pesanan.
+/// Tidak tampil untuk permintaan yang ditolak atau dibatalkan.
+class _TahapJemputWarga extends StatelessWidget {
+  const _TahapJemputWarga({required this.status, this.sampai = false});
+
+  final String status;
+
+  /// Bentor sudah tiba: tahap "Menuju" ditampilkan sebagai "Sampai".
+  final bool sampai;
+
+  @override
+  Widget build(BuildContext context) {
+    final tahap = ['Diajukan', 'Dijadwalkan', sampai ? 'Sampai' : 'Menuju', 'Diambil', 'Selesai'];
+    final kini = switch (status) {
+      'diajukan' => 0,
+      'dijadwalkan' => 1,
+      'menuju' => 2,
+      'diambil' => 3,
+      'selesai' => 4,
+      _ => -1,
+    };
+    if (kini < 0) return const SizedBox.shrink();
+    return Semantics(
+      label: 'Tahap ${kini + 1} dari 5: ${tahap[kini]}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < tahap.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 300),
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: i <= kini ? TemaAplikasi.hijau : TemaAplikasi.garis,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        tahap[i],
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: i == kini ? FontWeight.w800 : FontWeight.w500,
+                          color: i <= kini ? TemaAplikasi.hijauPekat : TemaAplikasi.redup,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Keterangan di bawah saldo: di berapa bank sampah saldo tersimpan.
 String _keteranganSaldo(int jumlahBank) =>
     jumlahBank == 0 ? 'Ayo mulai menabung' : 'Di $jumlahBank bank sampah';
@@ -1357,6 +1490,17 @@ Future<void> _bukaCaraSetor(BuildContext context, {required VoidCallback mintaJe
               const SizedBox(height: 18),
               for (final (i, (judul, isi)) in _langkahSetor.indexed)
                 _ButirLangkah(nomor: i + 1, judul: judul, isi: isi, terakhir: i == _langkahSetor.length - 1),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(lembar);
+                    context.push('/warga/panduan');
+                  },
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('Lihat panduan pilah per jenis sampah'),
+                ),
+              ),
               const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: () {
@@ -1431,76 +1575,6 @@ class _ButirLangkah extends StatelessWidget {
       );
 }
 
-/// Kelompok menu pengaturan dengan judul kecil di atas kartu.
-class _GrupPengaturan extends StatelessWidget {
-  const _GrupPengaturan(this.judul, this.butir);
-
-  final String judul;
-  final List<_ButirPengaturan> butir;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 22),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text(
-            judul.toUpperCase(),
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6, color: TemaAplikasi.redup),
-          ),
-        ),
-        Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (i, b) in butir.indexed) ...[
-                if (i > 0) const Divider(height: 1, indent: 56),
-                b,
-              ],
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _ButirPengaturan extends StatelessWidget {
-  const _ButirPengaturan(this.ikon, this.judul, {this.keterangan, this.onTap, this.bahaya = false});
-
-  final IconData ikon;
-  final String judul;
-  final String? keterangan;
-  final VoidCallback? onTap;
-  final bool bahaya;
-
-  @override
-  Widget build(BuildContext context) {
-    final warna = bahaya ? Theme.of(context).colorScheme.error : TemaAplikasi.hijau;
-    return ListTile(
-      onTap: onTap,
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: bahaya ? warna.withValues(alpha: .1) : TemaAplikasi.hijauLembut,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(ikon, size: 20, color: warna),
-      ),
-      title: Text(
-        judul,
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: bahaya ? warna : null),
-      ),
-      subtitle: keterangan == null ? null : Text(keterangan!, style: const TextStyle(fontSize: 12)),
-      trailing: onTap == null ? null : const Icon(Icons.chevron_right),
-    );
-  }
-}
-
 /// Pilih bank sampah tempat menabung untuk dihubungi; bila belum ada, cari bank terdekat.
 Future<void> _pilihBankDihubungi(BuildContext context, List<Saldo> daftar) {
   if (daftar.isEmpty) return context.push('/warga/cari');
@@ -1537,4 +1611,76 @@ Future<void> _pilihBankDihubungi(BuildContext context, List<Saldo> daftar) {
       ),
     ),
   );
+}
+
+/// Chat dengan bentor ditawarkan selama penjemputan berjalan.
+bool _bisaHubungiBentor(Penjemputan p) => const {'dijadwalkan', 'menuju', 'diambil'}.contains(p.status);
+
+/// Nama dan plat bentor dengan tombol chat di aplikasi dan telepon ke bank sampah.
+/// Nomor pribadi bentor tidak diberikan ke warga.
+class _KontakBentor extends StatelessWidget {
+  const _KontakBentor({required this.penjemputan});
+
+  final Penjemputan penjemputan;
+
+  Future<void> _buka(BuildContext context, Uri uri, String gagal) async {
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!ok && context.mounted) tampilPesan(context, gagal, gagal: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final driver = penjemputan.driver!;
+    final hpBank = penjemputan.noHpBank;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(color: TemaAplikasi.hijauLembut, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+        children: [
+          FotoProfil(nama: driver.name, url: driver.fotoUrl, ukuran: 42, bingkai: Colors.white),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(driver.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  'Bentor · ${penjemputan.platNomor ?? '-'}',
+                  style: const TextStyle(fontSize: 12, color: TemaAplikasi.redup),
+                ),
+              ],
+            ),
+          ),
+          IconButton.filled(
+            tooltip: 'Chat bentor',
+            onPressed: () => context.push('/warga/jemput/${penjemputan.id}/chat'),
+            icon: const Icon(Icons.chat_bubble_outline, size: 20),
+          ),
+          if (hpBank != null && hpBank.isNotEmpty)
+            IconButton(
+              tooltip: 'Telepon bank sampah',
+              color: TemaAplikasi.hijau,
+              onPressed: () => _buka(context, Uri(scheme: 'tel', path: hpBank), 'Tidak bisa membuka telepon.'),
+              icon: const Icon(Icons.call_outlined),
+            ),
+        ],
+      ),
+          if (penjemputan.status == 'menuju')
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 6),
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                onPressed: () => context.push('/warga/jemput/${penjemputan.id}/lacak'),
+                icon: const Icon(Icons.share_location, size: 18),
+                label: const Text('Lacak bentor'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

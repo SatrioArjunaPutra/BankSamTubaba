@@ -32,7 +32,7 @@ class NasabahController extends Controller
 
         $warga = User::where('role', UserRole::Warga->value)
             ->where('is_aktif', true)
-            ->select(['id', 'name', 'email', 'phone', 'alamat'])
+            ->select(['id', 'name', 'email', 'phone', 'alamat', 'foto_path'])
             ->addSelect(['saldo_di_bank' => $saldo])
             ->when($q === '', $nasabahBankIni)
             ->when($q !== '', function (Builder $query) use ($q, $nasabahBankIni) {

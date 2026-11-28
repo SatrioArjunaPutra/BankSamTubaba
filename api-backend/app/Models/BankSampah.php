@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Models\Concerns\PunyaFoto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BankSampah extends Model
 {
-    use HasFactory;
+    use HasFactory, PunyaFoto;
 
     protected $table = 'bank_sampah';
 
@@ -24,6 +25,7 @@ class BankSampah extends Model
         'lng',
         'koordinat_estimasi',
         'no_hp_publik',
+        'jam_buka',
         'is_aktif',
     ];
 

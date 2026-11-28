@@ -48,7 +48,7 @@ class ChatTest extends TestCase
 
         $this->postJson("/api/v1/preloved/{$barang->id}/chat")
             ->assertUnprocessable()
-            ->assertJsonPath('errors.preloved_item_id.0', 'Anda tidak bisa chat dengan barang sendiri.');
+            ->assertJsonPath('errors.preloved_item_id.0', 'Kamu tidak bisa chat dengan barang sendiri.');
         $this->assertSame(0, Percakapan::count());
     }
 

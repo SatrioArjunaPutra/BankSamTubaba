@@ -19,14 +19,21 @@ class Harga {
 }
 
 class JenisSampah {
-  const JenisSampah({required this.id, required this.nama, this.satuan = 'kg'});
+  const JenisSampah({required this.id, required this.nama, this.satuan = 'kg', this.panduan});
 
   final int id;
   final String nama;
   final String satuan;
 
-  factory JenisSampah.dariJson(Map<String, dynamic> json) =>
-      JenisSampah(id: json['id'] as int, nama: '${json['nama']}', satuan: '${json['satuan'] ?? 'kg'}');
+  /// Panduan pilah dari DLH: apa yang diterima dan cara menyiapkannya.
+  final String? panduan;
+
+  factory JenisSampah.dariJson(Map<String, dynamic> json) => JenisSampah(
+        id: json['id'] as int,
+        nama: '${json['nama']}',
+        satuan: '${json['satuan'] ?? 'kg'}',
+        panduan: json['panduan'] as String?,
+      );
 }
 
 class BankSampah {
@@ -41,6 +48,8 @@ class BankSampah {
     this.lng,
     this.koordinatEstimasi = false,
     this.noHpPublik,
+    this.jamBuka,
+    this.fotoUrl,
     this.jarakKm,
     this.harga = const [],
   });
@@ -55,6 +64,10 @@ class BankSampah {
   final double? lng;
   final bool koordinatEstimasi;
   final String? noHpPublik;
+  final String? jamBuka;
+
+  /// Foto depan bank sampah dari pengelola; null bila belum ada.
+  final String? fotoUrl;
   final double? jarakKm;
   final List<Harga> harga;
 
@@ -69,6 +82,8 @@ class BankSampah {
         lng: keDoubleAtauNull(json['lng']),
         koordinatEstimasi: json['koordinat_estimasi'] == true,
         noHpPublik: json['no_hp_publik'] as String?,
+        jamBuka: json['jam_buka'] as String?,
+        fotoUrl: json['foto_url'] as String?,
         jarakKm: keDoubleAtauNull(json['jarak_km']),
         harga: (json['harga'] as List? ?? const []).map((e) => Harga.dariJson((e as Map).cast())).toList(),
       );

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/logo_aplikasi.dart';
@@ -18,22 +19,39 @@ import 'auth_controller.dart';
 class SplashPage extends StatelessWidget {
   const SplashPage({super.key});
 
+  /// Hijau tua dengan logo di kotak putih, menyambung layar pembuka Android tanpa kedip putih.
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const LogoAplikasi(ukuran: 88),
-            const SizedBox(height: 16),
-            const Text(
-              'Bank Sampah Tubaba',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 24),
-            const CircularProgressIndicator(),
-          ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: TemaAplikasi.hijauPekat,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
+                child: const LogoAplikasi(ukuran: 72),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Bank Sampah Tubaba',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Sampahmu, tabunganmu.',
+                style: TextStyle(fontSize: 13, color: TemaAplikasi.hijauPucat),
+              ),
+              const SizedBox(height: 28),
+              const SizedBox.square(
+                dimension: 26,
+                child: CircularProgressIndicator(strokeWidth: 2.6, color: TemaAplikasi.limau),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -146,6 +164,9 @@ class _Kerangka extends StatelessWidget {
                                   const SizedBox(height: 20),
                                 ],
                                 ...anak,
+                                const Spacer(),
+                                const SizedBox(height: 16),
+                                const _KakiMasuk(),
                               ],
                             ),
                           ),
@@ -226,6 +247,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       await ref
           .read(authProvider.notifier)
           .login(_email.text.trim(), _password.text, peran: _peran);
+      TextInput.finishAutofillContext();
       // Router mengarahkan ke beranda sesuai role
     } on ApiException catch (e) {
       setState(() => _galat = e.pesan);
@@ -278,7 +300,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
           ),
         const SizedBox(height: 20),
-        Form(
+        AutofillGroup(
+          child: Form(
           key: _form,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -296,7 +319,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               TextFormField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
+                autofillHints: const [AutofillHints.email, AutofillHints.username],
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: 'Email',
                   prefixIcon: Icon(Icons.email_outlined),
@@ -309,10 +334,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               TextFormField(
                 controller: _password,
                 obscureText: _sembunyi,
+                autofillHints: const [AutofillHints.password],
+                textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   labelText: 'Password',
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
+                    tooltip: _sembunyi ? 'Tampilkan password' : 'Sembunyikan password',
                     icon: Icon(
                       _sembunyi ? Icons.visibility : Icons.visibility_off,
                     ),
@@ -364,6 +392,55 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
             ],
           ),
+        ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Kaki halaman masuk dan daftar: alur menabung singkat, pengelola layanan, dan versi.
+class _KakiMasuk extends StatelessWidget {
+  const _KakiMasuk();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget langkah(String gambar, String label) => Column(
+          children: [
+            Image.asset('assets/illustrations/ikon/$gambar.png', width: 34, height: 34, excludeFromSemantics: true),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: TemaAplikasi.hijauPekat)),
+          ],
+        );
+    const panah = Padding(
+      padding: EdgeInsets.only(bottom: 14),
+      child: Icon(Icons.chevron_right_rounded, size: 18, color: TemaAplikasi.hijauPucat),
+    );
+    return Column(
+      children: [
+        Semantics(
+          label: 'Pilah, timbang, lalu tabung',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              langkah('setor', 'Pilah'),
+              const SizedBox(width: 10),
+              panah,
+              const SizedBox(width: 10),
+              langkah('jemput', 'Timbang'),
+              const SizedBox(width: 10),
+              panah,
+              const SizedBox(width: 10),
+              langkah('dompet', 'Tabung'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'DLH Kabupaten Tulang Bawang Barat · versi $versiAplikasi',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11, color: TemaAplikasi.redup),
         ),
       ],
     );
@@ -462,6 +539,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _hp = TextEditingController();
   final _password = TextEditingController();
   final _alamat = TextEditingController();
+  bool _sembunyiPassword = true;
   LatLng? _titik;
   List<BankSampah>? _terdekat;
   bool _mencariBank = false;
@@ -517,7 +595,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     final titik = _titik;
     if (titik == null) {
       setState(
-        () => _galat = {..._galat, 'lat': 'Tandai titik rumah Anda di peta.'},
+        () => _galat = {..._galat, 'lat': 'Tandai titik rumahmu di peta.'},
       );
     }
     if (!formOk || titik == null) return;
@@ -561,8 +639,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 ),
               TextFormField(
                 controller: _nama,
+                autofillHints: const [AutofillHints.name],
+                textInputAction: TextInputAction.next,
+                textCapitalization: TextCapitalization.words,
                 decoration: InputDecoration(
                   labelText: 'Nama lengkap',
+                  prefixIcon: const Icon(Icons.person_outline),
                   errorText: _galat['name'],
                 ),
                 validator: (v) => (v == null || v.trim().isEmpty)
@@ -573,8 +655,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               TextFormField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
                 decoration: InputDecoration(
                   labelText: 'Email',
+                  prefixIcon: const Icon(Icons.email_outlined),
                   errorText: _galat['email'],
                 ),
                 validator: (v) => (v == null || !v.contains('@'))
@@ -585,9 +671,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               TextFormField(
                 controller: _hp,
                 keyboardType: TextInputType.phone,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: 'Nomor HP',
                   hintText: '08xxxxxxxxxx',
+                  prefixIcon: const Icon(Icons.phone_outlined),
                   errorText: _galat['phone'],
                 ),
                 validator: (v) =>
@@ -599,9 +688,17 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _password,
-                obscureText: true,
+                obscureText: _sembunyiPassword,
+                autofillHints: const [AutofillHints.newPassword],
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: 'Password (min. 8 karakter)',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    tooltip: _sembunyiPassword ? 'Tampilkan password' : 'Sembunyikan password',
+                    icon: Icon(_sembunyiPassword ? Icons.visibility : Icons.visibility_off),
+                    onPressed: () => setState(() => _sembunyiPassword = !_sembunyiPassword),
+                  ),
                   errorText: _galat['password'],
                 ),
                 validator: (v) => (v == null || v.length < 8)
@@ -613,9 +710,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 controller: _alamat,
                 maxLines: 2,
                 maxLength: 255,
+                autofillHints: const [AutofillHints.fullStreetAddress],
+                textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   labelText: 'Alamat rumah',
                   hintText: 'Jalan, RT/RW, tiyuh',
+                  prefixIcon: const Icon(Icons.home_outlined),
                   counterText: '',
                   errorText: _galat['alamat'],
                 ),
@@ -706,7 +806,7 @@ class _BankTerdekatDaftar extends StatelessWidget {
         children: [
           const Expanded(
             child: Text(
-              'Jarak belum bisa dihitung. Anda tetap bisa mendaftar.',
+              'Jarak belum bisa dihitung. Kamu tetap bisa mendaftar.',
               style: redup,
             ),
           ),

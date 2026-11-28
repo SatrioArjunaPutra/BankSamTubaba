@@ -17,7 +17,7 @@ class ApiException implements Exception {
       return ApiException(
         e.type == DioExceptionType.connectionTimeout || e.type == DioExceptionType.receiveTimeout
             ? 'Server tidak merespons. Coba lagi sebentar lagi.'
-            : 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+            : 'Tidak dapat terhubung ke server. Periksa koneksi internetmu.',
       );
     }
 
@@ -32,7 +32,7 @@ class ApiException implements Exception {
     final pesanServer = body['pesan'] is String ? body['pesan'] as String : null;
     final pesan = switch (res.statusCode) {
       401 => pesanServer ?? 'Sesi berakhir. Silakan login kembali.',
-      403 => pesanServer ?? 'Anda tidak memiliki akses ke fitur ini.',
+      403 => pesanServer ?? 'Kamu tidak punya akses ke fitur ini.',
       404 => 'Data tidak ditemukan.',
       // Untuk 422 tampilkan pesan validasi pertama agar lebih jelas di HP
       422 => errors.values.firstOrNull ?? pesanServer ?? 'Data yang dikirim tidak valid.',

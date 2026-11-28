@@ -136,7 +136,8 @@ class _PemberitahuanPageState extends ConsumerState<PemberitahuanPage> {
         body: DaftarBerhalaman<Pemberitahuan>(
           key: _daftar,
           muat: (hal) => ref.read(umumRepositoryProvider).pemberitahuan(halaman: hal),
-          kosong: 'Belum ada pemberitahuan.',
+          kosong: 'Belum ada pemberitahuan\nKabar setoran, penjemputan, penarikan, dan chat akan muncul di sini.',
+          kosongIkon: Icons.notifications_none_rounded,
           pemisah: 0,
           itemBuilder: (context, p, _) => _ButirPemberitahuan(p, onTap: () => _buka(p)),
         ),
@@ -152,11 +153,15 @@ class _ButirPemberitahuan extends StatelessWidget {
   /// Ikon dan warna per jenis; jenis yang belum dikenal memakai lonceng.
   static (IconData, Color) _gaya(String jenis) => switch (jenis) {
         'jemput_baru' || 'jemput_dijadwalkan' || 'jemput_menuju' || 'tugas_baru' => (Icons.local_shipping_outlined, TemaAplikasi.hijau),
+        'jemput_diterima' => (Icons.task_alt_rounded, TemaAplikasi.hijau),
+        'jemput_sampai' => (Icons.where_to_vote_outlined, TemaAplikasi.hijau),
         'jemput_diambil' || 'timbang_bentor' => (Icons.scale_outlined, TemaAplikasi.hijau),
         'setoran_tercatat' || 'penarikan_disetujui' => (Icons.savings_outlined, TemaAplikasi.hijau),
         'donasi_diterima' => (Icons.volunteer_activism_outlined, TemaAplikasi.hijau),
         'penarikan_baru' => (Icons.account_balance_wallet_outlined, TemaAplikasi.kuningTua),
-        'jemput_ditolak' || 'setoran_dibatalkan' || 'penarikan_ditolak' || 'barang_disembunyikan' =>
+        'pesan_jemput' => (Icons.chat_bubble_outline, TemaAplikasi.hijau),
+        'jemput_ditolak' || 'setoran_dibatalkan' || 'penarikan_ditolak' || 'barang_disembunyikan' ||
+        'jemput_kendala' || 'tugas_dialihkan' || 'tugas_dibatalkan' =>
           (Icons.error_outline, TemaAplikasi.kuningTua),
         _ => (Icons.notifications_none_outlined, TemaAplikasi.hijau),
       };

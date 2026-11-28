@@ -10,10 +10,10 @@ use App\Models\BankSampah;
 final class RingkasBankSampah
 {
     /**
-     * @return array{id: int, kode: string, nama: string}|null
+     * @return array{id: int, kode: string, nama: string, foto_url: string|null}|null
      */
     public static function dari(?BankSampah $bank): ?array
     {
-        return $bank ? ['id' => $bank->id, 'kode' => $bank->kode, 'nama' => $bank->nama] : null;
+        return $bank ? ['id' => $bank->id, 'kode' => $bank->kode, 'nama' => $bank->nama, 'foto_url' => $bank->fotoUrl()] : null;
     }
 }

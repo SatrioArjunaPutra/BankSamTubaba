@@ -27,6 +27,8 @@ class BankSampahResource extends JsonResource
             'lng' => $this->lng,
             'koordinat_estimasi' => $this->koordinat_estimasi,
             'no_hp_publik' => $this->no_hp_publik,
+            'jam_buka' => $this->jam_buka,
+            'foto_url' => $this->fotoUrl(),
             'is_aktif' => $this->is_aktif,
             // Hanya ada pada hasil /bank-sampah/nearby
             'jarak_km' => $this->when(isset($this->jarak_km), fn () => $this->jarak_km),

@@ -5,12 +5,15 @@ import 'api_exception.dart';
 
 /// Hasil daftar berhalaman: data + info halaman dari "meta".
 class Halaman<T> {
-  Halaman(this.items, {required this.halaman, required this.halamanTerakhir, required this.total});
+  Halaman(this.items, {required this.halaman, required this.halamanTerakhir, required this.total, this.tambahan = const {}});
 
   final List<T> items;
   final int halaman;
   final int halamanTerakhir;
   final int total;
+
+  /// Data pelengkap di samping daftar, mis. "ringkasan" riwayat setoran.
+  final Map<String, dynamic> tambahan;
 
   bool get adaBerikutnya => halaman < halamanTerakhir;
 }
@@ -86,6 +89,10 @@ class ApiClient {
       halaman: (meta['current_page'] as num?)?.toInt() ?? 1,
       halamanTerakhir: (meta['last_page'] as num?)?.toInt() ?? 1,
       total: (meta['total'] as num?)?.toInt() ?? items.length,
+      tambahan: {
+        for (final e in body.entries)
+          if (!const {'data', 'meta', 'links', 'status', 'pesan'}.contains(e.key)) e.key: e.value,
+      },
     );
   }
 

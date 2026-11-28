@@ -21,7 +21,7 @@ class PenarikanTest extends TestCase
 
         $this->postJson('/api/v1/warga/penarikan', ['password' => 'password', 'bank_sampah_id' => $bank->id, 'jumlah' => 10000.01])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.jumlah.0', 'Saldo tidak mencukupi. Saldo Anda di bank sampah ini Rp 10.000.');
+            ->assertJsonPath('errors.jumlah.0', 'Saldo tidak mencukupi. Saldomu di bank sampah ini Rp 10.000.');
 
         // Saldo di bank lain tidak bisa dipakai
         $bankLain = $this->bank();
@@ -91,6 +91,26 @@ class PenarikanTest extends TestCase
 
         $this->assertSame(5000.0, $this->saldo($warga, $bank));
         $this->assertSame('diajukan', Penarikan::find($id)->status->value);
+    }
+
+    public function test_pengelola_melihat_saldo_nasabah_saat_ini_di_daftar_penarikan(): void
+    {
+        $bank = $this->bank();
+        $warga = $this->warga();
+        $nasabah = $this->beriSaldo($warga, $bank, 10000);
+        Sanctum::actingAs($warga);
+        $this->postJson('/api/v1/warga/penarikan', ['password' => 'password', 'bank_sampah_id' => $bank->id, 'jumlah' => 8000])
+            ->assertCreated()
+            ->assertJsonMissingPath('data.saldo_nasabah');
+
+        // Saldo di bank lain milik warga yang sama tidak ikut terbaca
+        $this->beriSaldo($warga, $this->bank(), 99000);
+        $nasabah->forceFill(['saldo' => 5000])->save();
+
+        Sanctum::actingAs($this->operator($bank));
+        $this->getJson('/api/v1/bs/penarikan?status=diajukan')->assertOk()
+            ->assertJsonPath('data.0.jumlah', 8000)
+            ->assertJsonPath('data.0.saldo_nasabah', 5000);
     }
 
     public function test_ditolak_tidak_mengubah_saldo_dan_warga_boleh_mengajukan_lagi(): void

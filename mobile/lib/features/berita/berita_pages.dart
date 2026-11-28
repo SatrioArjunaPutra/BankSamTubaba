@@ -40,22 +40,30 @@ class BeritaBeranda extends ConsumerWidget {
   }
 }
 
+/// Foto berita, atau kain bermotif terang dengan ilustrasi 3D sesuai kategori bila tanpa foto.
 class _FotoBerita extends StatelessWidget {
-  const _FotoBerita({required this.url, this.ukuranIkon = 28});
+  const _FotoBerita({required this.url, this.kategori, this.ukuranIkon = 28});
 
   final String? url;
+  final String? kategori;
   final double ukuranIkon;
 
   @override
   Widget build(BuildContext context) => url != null
       ? FotoJaringan(url: url)
-      : Container(
-          color: TemaAplikasi.hijauLembut,
-          alignment: Alignment.center,
-          child: Icon(
-            Icons.newspaper_outlined,
-            size: ukuranIkon,
-            color: TemaAplikasi.hijau,
+      : DecoratedBox(
+          decoration: kainTubabaTerang,
+          child: Center(
+            child: Image.asset(
+              'assets/illustrations/ikon/${switch (kategori) {
+                'kegiatan' => 'donasi',
+                'pengumuman' => 'jemput',
+                _ => 'buku',
+              }}.png',
+              width: ukuranIkon * 2.4,
+              height: ukuranIkon * 2.4,
+              excludeFromSemantics: true,
+            ),
           ),
         );
 }
@@ -147,7 +155,7 @@ class KartuBeritaRingkas extends StatelessWidget {
             borderRadius: BorderRadius.circular(22),
             child: SizedBox.square(
               dimension: lebar,
-              child: _FotoBerita(url: berita.foto, ukuranIkon: 40),
+              child: _FotoBerita(url: berita.foto, kategori: berita.kategori, ukuranIkon: 40),
             ),
           ),
           const SizedBox(height: 12),
@@ -190,7 +198,7 @@ class KartuBerita extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 child: SizedBox.square(
                   dimension: 80,
-                  child: _FotoBerita(url: berita.foto),
+                  child: _FotoBerita(url: berita.foto, kategori: berita.kategori),
                 ),
               ),
               const SizedBox(width: 12),
@@ -268,8 +276,8 @@ class _DaftarBeritaPageState extends ConsumerState<DaftarBeritaPage> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
             pemisah: 0,
             kosong: _q.isEmpty
-                ? 'Belum ada berita.'
-                : 'Tidak ada berita yang cocok.',
+                ? 'Belum ada berita\nKabar dan pengumuman dari DLH akan tampil di sini.'
+                : 'Tidak ada berita yang cocok\nCoba kata kunci lain.',
             muat: (hal) => ref
                 .read(beritaRepositoryProvider)
                 .daftar(q: _q.isEmpty ? null : _q, halaman: hal),

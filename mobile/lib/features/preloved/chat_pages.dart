@@ -8,7 +8,11 @@ import 'package:intl/intl.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/foto_profil.dart';
 import '../../core/models/preloved.dart';
+import '../../core/models/transaksi.dart' show Penjemputan;
+import '../../core/repositories.dart' show wargaRepositoryProvider;
+import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'barang_pages.dart' show infoCod;
 import 'pengelola_pesan.dart';
@@ -18,12 +22,18 @@ import 'preloved_tab.dart' show FotoJaringan;
 const _intervalDaftar = Duration(seconds: 15);
 const _intervalRuang = Duration(seconds: 3);
 
-/// Tab Chat: daftar percakapan. Polling 15 detik hanya saat tab aktif dan
-/// aplikasi di foreground.
+/// Pembaruan angka belum dibaca saat tab Pesan tidak sedang dibuka.
+const _intervalLatar = Duration(seconds: 30);
+
+/// Tab Pesan: chat bentor selama penjemputan berjalan (bila [sertakanJemput]) di atas,
+/// lalu chat preloved. Polling 15 detik saat tab aktif; saat tidak aktif tetap
+/// memperbarui angka belum dibaca tiap 30 detik bila [onBelumDibaca] dipasang.
 class DaftarChatTab extends ConsumerStatefulWidget {
-  const DaftarChatTab({super.key, required this.aktif});
+  const DaftarChatTab({super.key, required this.aktif, this.sertakanJemput = false, this.onBelumDibaca});
 
   final bool aktif;
+  final bool sertakanJemput;
+  final ValueChanged<int>? onBelumDibaca;
 
   @override
   ConsumerState<DaftarChatTab> createState() => _DaftarChatTabState();
@@ -31,6 +41,7 @@ class DaftarChatTab extends ConsumerStatefulWidget {
 
 class _DaftarChatTabState extends ConsumerState<DaftarChatTab> with WidgetsBindingObserver {
   Halaman<Percakapan>? _data;
+  List<Penjemputan> _jemput = const [];
   String? _galat;
   Timer? _timer;
   bool _foreground = true;
@@ -64,24 +75,41 @@ class _DaftarChatTabState extends ConsumerState<DaftarChatTab> with WidgetsBindi
   void _aturTimer() {
     _timer?.cancel();
     _timer = null;
-    if (widget.aktif && _foreground) {
+    if (!_foreground) return;
+    if (widget.aktif) {
       _muat();
       _timer = Timer.periodic(_intervalDaftar, (_) => _muat());
+    } else if (widget.onBelumDibaca != null) {
+      _muat();
+      _timer = Timer.periodic(_intervalLatar, (_) => _muat());
     }
   }
 
   Future<void> _muat() async {
     try {
-      final h = await ref.read(prelovedRepositoryProvider).daftarChat();
-      if (mounted) {
-        setState(() {
-          _data = h;
-          _galat = null;
-        });
-      }
+      final chat = ref.read(prelovedRepositoryProvider).daftarChat();
+      final jemput = widget.sertakanJemput
+          ? ref.read(wargaRepositoryProvider).penjemputan().then((h) => h.items.where((p) => p.chatTerbuka).toList())
+          : Future.value(const <Penjemputan>[]);
+      final h = await chat;
+      final j = await jemput;
+      if (!mounted) return;
+      setState(() {
+        _data = h;
+        _jemput = j;
+        _galat = null;
+      });
+      widget.onBelumDibaca?.call(
+        h.items.fold<int>(0, (n, c) => n + c.unreadCount) + j.fold<int>(0, (n, p) => n + p.pesanBelumDibaca),
+      );
     } catch (e) {
       if (mounted) setState(() => _galat = pesanDari(e));
     }
+  }
+
+  Future<void> _buka(String rute, {Object? extra}) async {
+    await context.push(rute, extra: extra);
+    _muat();
   }
 
   @override
@@ -93,39 +121,205 @@ class _DaftarChatTabState extends ConsumerState<DaftarChatTab> with WidgetsBindi
       return widget.aktif ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
     }
 
+    if (data.items.isEmpty && _jemput.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _muat,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            Kosong(
+              pesan: widget.sertakanJemput
+                  ? 'Belum ada pesan.\nChat dengan bentor muncul saat penjemputan berjalan, dan chat preloved saat kamu menghubungi penjual.'
+                  : 'Belum ada percakapan.\nBuka barang di tab Preloved lalu ketuk "Chat Penjual".',
+              ikon: Icons.chat_bubble_outline,
+            ),
+          ],
+        ),
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: _muat,
-      child: data.items.isEmpty
-          ? ListView(physics: const AlwaysScrollableScrollPhysics(), children: const [Kosong(pesan: 'Belum ada percakapan.\nBuka barang di tab Preloved lalu ketuk "Chat Penjual".', ikon: Icons.chat_bubble_outline)])
-          : ListView.separated(
-              itemCount: data.items.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, i) {
-                final c = data.items[i];
-                final terakhir = c.pesanTerakhir;
-                return ListTile(
-                  leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 52, height: 52, child: FotoJaringan(url: c.barang.foto))),
-                  title: Text(c.lawanBicara.name, style: TextStyle(fontWeight: c.unreadCount > 0 ? FontWeight.bold : FontWeight.normal)),
-                  subtitle: Text(
-                    '${c.barang.judul}\n${terakhir == null ? '' : '${terakhir.milikSaya ? 'Anda: ' : ''}${terakhir.tawaran ? 'Tawar ${rupiah(terakhir.tawaranHarga)}' : terakhir.isi}'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  isThreeLine: true,
-                  trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(_waktuSingkat(c.lastMessageAt), style: const TextStyle(fontSize: 11)),
-                    if (c.unreadCount > 0) ...[
-                      const SizedBox(height: 4),
-                      Badge(label: Text('${c.unreadCount}')),
-                    ],
-                  ]),
-                  onTap: () async {
-                    await context.push('/warga/chat/${c.id}', extra: c);
-                    _muat();
-                  },
-                );
-              },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 100),
+        children: [
+          if (_jemput.isNotEmpty) ...[
+            const _JudulBagian('PENJEMPUTAN BERJALAN'),
+            for (final p in _jemput) _UbinJemput(penjemputan: p, onTap: () => _buka('/warga/jemput/${p.id}/chat')),
+            const _JudulBagian('PRELOVED'),
+            if (data.items.isEmpty)
+              const ListTile(
+                leading: CircleAvatar(
+                  radius: 26,
+                  backgroundColor: TemaAplikasi.hijauLembut,
+                  child: Icon(Icons.storefront_outlined, color: TemaAplikasi.hijau),
+                ),
+                title: Text('Belum ada chat preloved', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('Buka barang di tab Preloved lalu ketuk "Chat Penjual".'),
+              ),
+          ],
+          for (var i = 0; i < data.items.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            _UbinPercakapan(
+              percakapan: data.items[i],
+              onTap: () => _buka('/warga/chat/${data.items[i].id}', extra: data.items[i]),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _JudulBagian extends StatelessWidget {
+  const _JudulBagian(this.teks);
+
+  final String teks;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+        child: Semantics(
+          header: true,
+          child: Text(
+            teks,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .6, color: TemaAplikasi.redup),
+          ),
+        ),
+      );
+}
+
+/// Chat dengan bentor untuk satu penjemputan yang sedang berjalan.
+class _UbinJemput extends StatelessWidget {
+  const _UbinJemput({required this.penjemputan, required this.onTap});
+
+  final Penjemputan penjemputan;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = penjemputan;
+    final n = p.pesanBelumDibaca;
+    final keadaan = switch (p.status) {
+      'menuju' => 'Bentor sedang menuju lokasimu',
+      'diambil' => 'Sampah sudah diambil',
+      _ => 'Penjemputan sudah dijadwalkan',
+    };
+    return ListTile(
+      leading: _AvatarBerlencana(
+        foto: FotoProfil(nama: p.driver?.name ?? 'Bentor', url: p.driver?.fotoUrl, ukuran: 52),
+        lencana: Container(
+          decoration: const BoxDecoration(color: TemaAplikasi.hijau, shape: BoxShape.circle),
+          child: const Icon(Icons.two_wheeler, size: 13, color: Colors.white),
+        ),
+      ),
+      title: Text(
+        [p.driver?.name ?? 'Bentor', ?p.platNomor].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontWeight: n > 0 ? FontWeight.bold : FontWeight.w600),
+      ),
+      subtitle: Text(
+        [keadaan, p.pesanTerakhir?.teks ?? 'Belum ada pesan. Ketuk untuk chat bentor.'].join('\n'),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: n > 0 ? TemaAplikasi.teks : null, fontWeight: n > 0 ? FontWeight.w600 : null),
+      ),
+      isThreeLine: true,
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (p.pesanTerakhir?.dikirimAt != null)
+            Text(
+              _waktuSingkat(p.pesanTerakhir!.dikirimAt),
+              style: TextStyle(fontSize: 11, color: n > 0 ? TemaAplikasi.hijau : TemaAplikasi.redup, fontWeight: n > 0 ? FontWeight.w800 : null),
+            ),
+          const SizedBox(height: 4),
+          if (n > 0) Badge(label: Text('$n'), backgroundColor: TemaAplikasi.hijau) else const Icon(Icons.chevron_right, size: 20),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+}
+
+class _UbinPercakapan extends StatelessWidget {
+  const _UbinPercakapan({required this.percakapan, required this.onTap});
+
+  final Percakapan percakapan;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = percakapan;
+    final terakhir = c.pesanTerakhir;
+    return ListTile(
+      leading: _AvatarBerlencana(
+        foto: FotoProfil(nama: c.lawanBicara.name, url: c.lawanBicara.fotoUrl, ukuran: 52),
+        lencana: ClipRRect(borderRadius: BorderRadius.circular(6), child: FotoJaringan(url: c.barang.foto)),
+        kotak: true,
+      ),
+      title: Text(c.lawanBicara.name, style: TextStyle(fontWeight: c.unreadCount > 0 ? FontWeight.bold : FontWeight.normal)),
+      subtitle: Text(
+        '${c.barang.judul}\n${terakhir == null ? '' : '${terakhir.milikSaya ? 'Kamu: ' : ''}${terakhir.tawaran ? 'Tawar ${rupiah(terakhir.tawaranHarga)}' : terakhir.isi}'}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      isThreeLine: true,
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(_waktuSingkat(c.lastMessageAt), style: const TextStyle(fontSize: 11)),
+          if (c.unreadCount > 0) ...[
+            const SizedBox(height: 4),
+            Badge(label: Text('${c.unreadCount}')),
+          ],
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+}
+
+/// Avatar dengan lencana kecil di pojok kanan bawah: ikon bentor atau foto barang.
+class _AvatarBerlencana extends StatelessWidget {
+  const _AvatarBerlencana({required this.foto, required this.lencana, this.kotak = false});
+
+  final FotoProfil foto;
+  final Widget lencana;
+
+  /// Lencana persegi (foto barang) alih-alih bulat.
+  final bool kotak;
+
+  @override
+  Widget build(BuildContext context) {
+    final sisi = kotak ? 24.0 : 22.0;
+    return SizedBox.square(
+      dimension: foto.ukuran,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          foto,
+          Positioned(
+            right: -3,
+            bottom: -3,
+            child: Container(
+              width: sisi,
+              height: sisi,
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: kotak ? BoxShape.rectangle : BoxShape.circle,
+                borderRadius: kotak ? BorderRadius.circular(7) : null,
+              ),
+              child: lencana,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -245,7 +439,7 @@ class _RuangChatPageState extends ConsumerState<RuangChatPage> with WidgetsBindi
             autofocus: true,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(labelText: 'Tawaran Anda', prefixText: 'Rp '),
+            decoration: const InputDecoration(labelText: 'Tawaranmu', prefixText: 'Rp '),
           ),
         ]),
         aksi: [
@@ -270,7 +464,27 @@ class _RuangChatPageState extends ConsumerState<RuangChatPage> with WidgetsBindi
     final daftar = _pesan.pesan;
 
     return Scaffold(
-      appBar: AppBar(title: Text(c.lawanBicara.name), actions: [
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            FotoProfil(nama: c.lawanBicara.name, url: c.lawanBicara.fotoUrl, ukuran: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(c.lawanBicara.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Text(
+                    c.sayaPenjual ? 'Calon pembeli' : 'Penjual',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: TemaAplikasi.redup),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
         if (c.sayaPenjual && _statusBarang == 'tersedia')
           TextButton(onPressed: _tandaiTerjual, style: TextButton.styleFrom(foregroundColor: Colors.white), child: const Text('Tandai terjual')),
       ]),
@@ -372,7 +586,7 @@ class BubblePesan extends StatelessWidget {
             Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.local_offer, size: 16, color: Colors.amber.shade900),
               const SizedBox(width: 4),
-              Text(saya ? 'Tawaran Anda' : 'Tawaran harga', style: TextStyle(fontSize: 12, color: Colors.amber.shade900)),
+              Text(saya ? 'Tawaranmu' : 'Tawaran harga', style: TextStyle(fontSize: 12, color: Colors.amber.shade900)),
             ]),
             Text(rupiah(p.tawaranHarga), key: const Key('nilai-tawaran'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             if (p.isi != null) Text(p.isi!),

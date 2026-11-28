@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Bentor;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -16,14 +17,19 @@ class UbahStatusRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         $pilihan = $this->routeIs('bentor.armada.status') ? 'siaga,nonaktif' : 'menuju,diambil';
 
-        return [
-            'status' => ['required', 'in:'.$pilihan],
-        ];
+        $aturan = ['status' => ['required', 'in:'.$pilihan]];
+
+        if (! $this->routeIs('bentor.armada.status')) {
+            // Foto bukti hanya untuk status diambil; dikirim lewat POST + _method=PATCH
+            $aturan['foto_bukti'] = ['nullable', 'prohibited_unless:status,diambil', 'file', 'mimes:jpg,jpeg,png,webp', 'max:2048'];
+        }
+
+        return $aturan;
     }
 }

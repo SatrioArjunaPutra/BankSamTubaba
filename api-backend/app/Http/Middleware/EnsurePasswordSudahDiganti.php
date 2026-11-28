@@ -18,7 +18,7 @@ class EnsurePasswordSudahDiganti
         if ($request->user()?->harus_ganti_password) {
             return response()->json([
                 'status' => 'gagal',
-                'pesan' => 'Ganti password sementara Anda terlebih dahulu.',
+                'pesan' => 'Ganti password sementaramu terlebih dahulu.',
                 'kode' => 'wajib_ganti_password',
             ], 403);
         }

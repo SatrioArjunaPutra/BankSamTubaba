@@ -76,7 +76,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Alamat wajib diisi.'), findsOneWidget);
-    expect(find.text('Tandai titik rumah Anda di peta.'), findsOneWidget);
+    expect(find.text('Tandai titik rumahmu di peta.'), findsOneWidget);
     expect(find.text('Tandai titik rumah di peta'), findsOneWidget);
     expect(c.read(authProvider).value, isNull);
   });

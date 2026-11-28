@@ -18,6 +18,7 @@ class MockBackend implements HttpClientAdapter {
   final _token = <String, int>{};
   final _sesi = <String, Map<String, dynamic>>{};
   final _pemberitahuan = <Map<String, dynamic>>[];
+  final _pesanJemput = <Map<String, dynamic>>[];
   final _bank = <int, Map<String, dynamic>>{};
   final _jenis = <int, Map<String, dynamic>>{};
   final _harga = <String, double>{}; // "bankId:jenisId"
@@ -48,6 +49,7 @@ class MockBackend implements HttpClientAdapter {
         'nama': jenis[i],
         'satuan': 'kg',
         'is_aktif': true,
+        'panduan': jenis[i] == 'Plastik' ? 'Diterima: botol minuman dan gelas plastik. Kosongkan, bilas, lalu keringkan.' : null,
       };
     }
 
@@ -124,6 +126,7 @@ class MockBackend implements HttpClientAdapter {
       'status': 'siaga',
     };
 
+    _bank[1]!['no_hp_publik'] = '081211119999';
     _saldo['1:1'] = 45000;
     _saldo['1:2'] = 12500;
     _saldo['2:1'] = 8000;
@@ -143,6 +146,8 @@ class MockBackend implements HttpClientAdapter {
     );
     _jemput.add(_jemputJson(_idBaru, 1, 1, 'diajukan'));
     _jemput.add(_jemputJson(_idBaru, 2, 1, 'dijadwalkan', armadaId: 1));
+    // Tugas contoh sudah diterima bentor; tugas yang baru ditugaskan belum
+    _jemput.last['diterima_at'] = _sekarang;
     _beritahu(1, 'setoran_tercatat', 'Setoran tercatat',
         '+Rp 35.000 dari 15 kg sampah di Bank Sampah Demo Panaragan.', {'setoran': 1},
         dibaca: true);
@@ -182,6 +187,7 @@ class MockBackend implements HttpClientAdapter {
     'lng': lng,
     'koordinat_estimasi': false,
     'no_hp_publik': null,
+    'foto_url': null,
     'is_aktif': true,
   };
 
@@ -204,6 +210,7 @@ class MockBackend implements HttpClientAdapter {
       'role': role,
       'bank_sampah_id': bankId,
       'alamat': alamat,
+      'foto_url': null,
       'lat': lat,
       'lng': lng,
       'is_aktif': true,
@@ -231,7 +238,16 @@ class MockBackend implements HttpClientAdapter {
     'id': id,
     'kode': _bank[id]!['kode'],
     'nama': _bank[id]!['nama'],
+    'foto_url': _bank[id]!['foto_url'],
   };
+
+  Map<String, dynamic>? _pesanTerakhir(int jemputId, int saya) {
+    final x = _pesanJemput.where((p) => p['penjemputan_id'] == jemputId).lastOrNull;
+    return x == null ? null : {'isi': x['isi'], 'milik_saya': x['pengirim_id'] == saya, 'dikirim_at': x['created_at']};
+  }
+
+  /// Alamat foto palsu yang berubah tiap unggah; gambar tidak benar-benar ada.
+  String _fotoPalsu(String folder) => 'https://mock.invalid/$folder/$_idBaru.jpg';
 
   Map<String, dynamic> _userJson(int id) {
     final u = Map<String, dynamic>.of(_users[id]!);
@@ -266,7 +282,7 @@ class MockBackend implements HttpClientAdapter {
       'bank_sampah_id': bankId,
       'bank_sampah': _ringkasBank(bankId),
       'warga_id': wargaId,
-      'warga': {'id': wargaId, 'name': _users[wargaId]!['name']},
+      'warga': {'id': wargaId, 'name': _users[wargaId]!['name'], 'foto_url': _users[wargaId]!['foto_url']},
       'tipe': tipe,
       'total_kg': rincian.fold<double>(
         0,
@@ -304,6 +320,7 @@ class MockBackend implements HttpClientAdapter {
     'status': status,
     'alasan_tolak': null,
     'jadwal_at': armadaId == null ? null : _sekarang,
+    'dijadwalkan_at': armadaId == null ? null : _sekarang,
     'created_at': _sekarang,
   };
 
@@ -313,11 +330,15 @@ class MockBackend implements HttpClientAdapter {
     final warga = _users[j['warga_id']]!;
     return {
       ...j,
-      'bank_sampah': _ringkasBank(j['bank_sampah_id'] as int),
+      'bank_sampah': {
+        ..._ringkasBank(j['bank_sampah_id'] as int),
+        'no_hp_publik': _bank[j['bank_sampah_id']]!['no_hp_publik'],
+      },
       'warga': {
         'id': warga['id'],
         'name': warga['name'],
         'phone': warga['phone'],
+        'foto_url': warga['foto_url'],
       },
       'armada': armada == null
           ? null
@@ -328,8 +349,39 @@ class MockBackend implements HttpClientAdapter {
                 'id': driver!['id'],
                 'name': driver['name'],
                 'phone': driver['phone'],
+                'foto_url': driver['foto_url'],
               },
             },
+    };
+  }
+
+  /// Skor kinerja satu armada untuk jemputan selesai yang waktunya lolos [masuk]
+  /// (waktu lokal): sama dengan KinerjaBentorService di backend.
+  Map<String, dynamic> _kinerjaMock(int armadaId, bool Function(DateTime t) masuk) {
+    DateTime? waktu(Object? v) => v == null ? null : DateTime.tryParse('$v')?.toLocal();
+    final selesai = [
+      for (final j in _jemput)
+        if (j['armada_id'] == armadaId && j['status'] == 'selesai' && waktu(j['selesai_at']) != null && masuk(waktu(j['selesai_at'])!)) j,
+    ];
+    final ids = {for (final j in selesai) j['id']};
+    final kg = _setoran
+        .where((x) => ids.contains(x['penjemputan_id']) && x['dibatalkan_at'] == null)
+        .fold<double>(0, (a, x) => a + (x['total_kg'] as num).toDouble());
+    final nilai = [for (final j in selesai) if (j['penilaian'] != null) (j['penilaian'] as Map)['rating'] as int];
+    final terukur = [for (final j in selesai) if (waktu(j['jadwal_at']) != null && waktu(j['sampai_at']) != null) j];
+    final tepat = terukur.where((j) => !waktu(j['sampai_at'])!.isAfter(waktu(j['jadwal_at'])!.add(const Duration(minutes: 15))));
+    final respons = [
+      for (final j in selesai)
+        if (waktu(j['dijadwalkan_at']) != null && waktu(j['diterima_at']) != null)
+          waktu(j['diterima_at'])!.difference(waktu(j['dijadwalkan_at'])!).inSeconds.clamp(0, 1 << 31) / 60,
+    ];
+    return {
+      'jemput_selesai': selesai.length,
+      'total_kg': kg,
+      'rata2_rating': nilai.isEmpty ? null : nilai.reduce((a, b) => a + b) / nilai.length,
+      'jumlah_rating': nilai.length,
+      'tepat_waktu_persen': terukur.isEmpty ? null : (tepat.length / terukur.length * 100).round(),
+      'respons_menit': respons.isEmpty ? null : (respons.reduce((a, b) => a + b) / respons.length).round(),
     };
   }
 
@@ -342,6 +394,7 @@ class MockBackend implements HttpClientAdapter {
         'name': d['name'],
         'phone': d['phone'],
         'email': d['email'],
+        'foto_url': d['foto_url'],
         'is_aktif': d['is_aktif'],
       },
       'tugas_aktif': _jemput
@@ -457,7 +510,7 @@ class MockBackend implements HttpClientAdapter {
         return _gagal(401, 'Email atau password salah.');
       }
       if (u['is_aktif'] != true) {
-        return _gagal(403, 'Akun Anda dinonaktifkan. Hubungi pengelola.');
+        return _gagal(403, 'Akunmu dinonaktifkan. Hubungi pengelola.');
       }
       if (d['role'] != null && d['role'] != u['role']) {
         return _gagal(403, switch (u['role']) {
@@ -534,7 +587,7 @@ class MockBackend implements HttpClientAdapter {
         403,
         {
           'status': 'gagal',
-          'pesan': 'Ganti password sementara Anda terlebih dahulu.',
+          'pesan': 'Ganti password sementaramu terlebih dahulu.',
           'kode': 'wajib_ganti_password',
         },
       );
@@ -551,6 +604,99 @@ class MockBackend implements HttpClientAdapter {
         },
       );
       return _sukses('Daftar perangkat berhasil dimuat.', milik.toList());
+    }
+    final lacak = RegExp(r'^/penjemputan/(\d+)/lokasi-bentor$').firstMatch(p);
+    if (m == 'GET' && lacak != null) {
+      final j = _jemput.where((x) => x['id'] == int.parse(lacak.group(1)!)).firstOrNull;
+      final boleh = j != null &&
+          (j['warga_id'] == saya || (user['role'] == 'bank_sampah' && j['bank_sampah_id'] == bankSaya));
+      if (!boleh) return _gagal(404, 'Data tidak ditemukan.');
+      final armada = j['armada_id'] == null ? null : _armada[j['armada_id']];
+      final lokasi = j['status'] == 'menuju' ? (armada?['lokasi'] as Map?) : null;
+      final tujuan = {'lat': j['lat'], 'lng': j['lng']};
+      if (lokasi == null) {
+        return _sukses('Lokasi bentor belum tersedia.', {
+          'dibagikan': false,
+          'status': j['status'],
+          'sampai_at': j['sampai_at'],
+          'tujuan': tujuan,
+        });
+      }
+      return _sukses('Lokasi bentor berhasil dimuat.', {
+        'dibagikan': true,
+        'status': j['status'],
+        'sampai_at': j['sampai_at'],
+        'lat': lokasi['lat'],
+        'lng': lokasi['lng'],
+        'diperbarui_at': lokasi['at'],
+        'basi': false,
+        'tujuan': tujuan,
+        'bentor': _users[armada!['driver_id']]!['name'],
+        'bentor_foto_url': _users[armada['driver_id']]!['foto_url'],
+        'plat_nomor': armada['plat_nomor'],
+      });
+    }
+    // Chat warga dengan bentor per penjemputan
+    final chatJemput = RegExp(r'^/penjemputan/(\d+)/pesan(/baca)?$').firstMatch(p);
+    if (chatJemput != null) {
+      final j = _jemput.where((x) => x['id'] == int.parse(chatJemput.group(1)!)).firstOrNull;
+      final driverId = j == null || j['armada_id'] == null ? null : _armada[j['armada_id']]?['driver_id'];
+      final peran = j == null
+          ? null
+          : j['warga_id'] == saya
+              ? 'warga'
+              : driverId == saya
+                  ? 'bentor'
+                  : user['role'] == 'bank_sampah' && j['bank_sampah_id'] == bankSaya
+                      ? 'pengelola'
+                      : null;
+      if (j == null || peran == null) return _gagal(404, 'Data tidak ditemukan.');
+      final terbuka = j['armada_id'] != null && const {'dijadwalkan', 'menuju', 'diambil'}.contains(j['status']);
+      Map<String, dynamic> bentuk(Map<String, dynamic> x) => {...x, 'milik_saya': x['pengirim_id'] == saya};
+      if (chatJemput.group(2) != null) {
+        var jumlah = 0;
+        for (final x in _pesanJemput.where((x) => x['penjemputan_id'] == j['id'] && x['pengirim_id'] != saya)) {
+          if (x['dibaca'] != true) jumlah++;
+          x['dibaca'] = true;
+        }
+        return _sukses('Pesan ditandai dibaca.', {'jumlah': jumlah});
+      }
+      if (m == 'GET') {
+        final setelah = int.tryParse('${q['after_id'] ?? ''}') ?? 0;
+        final lawanId = peran == 'warga' ? driverId : j['warga_id'];
+        return _sukses('Pesan berhasil dimuat.', {
+          'pesan': _pesanJemput.where((x) => x['penjemputan_id'] == j['id'] && (x['id'] as int) > setelah).map(bentuk).toList(),
+          'bisa_kirim': peran != 'pengelola' && terbuka,
+          'penjemputan': {'alamat': j['alamat'], 'status': j['status']},
+          'lawan': lawanId == null
+              ? null
+              : {
+                  'name': _users[lawanId]!['name'],
+                  'peran': peran == 'warga' ? 'bentor' : 'warga',
+                  'foto_url': _users[lawanId]!['foto_url'],
+                },
+        });
+      }
+      if (peran == 'pengelola') return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
+      if (!terbuka) return _gagal(422, 'Percakapan sudah ditutup karena penjemputan tidak berjalan.');
+      final isi = '${d['isi'] ?? ''}'.trim();
+      if (isi.isEmpty) {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {'isi': ['Pesan wajib diisi.']});
+      }
+      final pesan = {
+        'id': _idBaru,
+        'penjemputan_id': j['id'],
+        'pengirim_id': saya,
+        'isi': isi,
+        'dibaca': false,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      _pesanJemput.add(pesan);
+      final penerima = peran == 'warga' ? driverId : j['warga_id'];
+      if (penerima != null) {
+        _beritahu(penerima as int, 'pesan_jemput', 'Pesan dari ${user['name']}', isi, {'pesan_jemput': j['id'] as int});
+      }
+      return _sukses('Pesan terkirim.', bentuk(pesan), 201);
     }
     if (m == 'GET' && p == '/pemberitahuan') {
       final milik = _pemberitahuan.where((n) => n['user_id'] == saya).toList()
@@ -615,7 +761,7 @@ class MockBackend implements HttpClientAdapter {
       if (sisa > 0) {
         return _gagal(422, 'Data yang dikirim tidak valid.', {
           'akun': [
-            'Saldo Anda masih Rp ${sisa.round()}. Tarik saldo terlebih dahulu sebelum menghapus akun.',
+            'Saldomu masih Rp ${sisa.round()}. Tarik saldo terlebih dahulu sebelum menghapus akun.',
           ],
         });
       }
@@ -628,7 +774,7 @@ class MockBackend implements HttpClientAdapter {
         ..['lng'] = null
         ..['is_aktif'] = false;
       _token.removeWhere((_, id) => id == saya);
-      return _sukses('Akun Anda sudah dihapus.');
+      return _sukses('Akunmu sudah dihapus.');
     }
     if (m == 'POST' && p == '/auth/logout') {
       _token.remove(token);
@@ -642,6 +788,21 @@ class MockBackend implements HttpClientAdapter {
         if (d.containsKey(k)) user[k] = d[k];
       }
       return _sukses('Profil berhasil diperbarui.', _userJson(saya));
+    }
+    if (p == '/me/foto') {
+      if (m == 'DELETE') {
+        user['foto_url'] = null;
+        return _sukses('Foto profil dihapus.', _userJson(saya));
+      }
+      if (m == 'POST') {
+        if (o.data is! FormData || (o.data as FormData).files.isEmpty) {
+          return _gagal(422, 'Data yang dikirim tidak valid.', {
+            'foto': ['Foto wajib diisi.'],
+          });
+        }
+        user['foto_url'] = _fotoPalsu('foto-profil');
+        return _sukses('Foto profil diperbarui.', _userJson(saya));
+      }
     }
     if (m == 'PUT' && p == '/me/password') {
       if (d['password_lama'] != _password[saya]) {
@@ -702,28 +863,28 @@ class MockBackend implements HttpClientAdapter {
     // --- warga ---
     if (p.startsWith('/warga/')) {
       if (user['role'] != 'warga') {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       return _warga(m, p, d, q, o, saya);
     }
     // --- bank sampah ---
     if (p.startsWith('/bs/')) {
       if (user['role'] != 'bank_sampah') {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       return _bs(m, p, d, q, o, saya, bankSaya!);
     }
     // --- bentor ---
     if (p.startsWith('/bentor/')) {
       if (user['role'] != 'bentor') {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       return _bentor(m, p, d, q, o, saya);
     }
     // --- preloved & chat ---
     if (p.startsWith('/preloved') || p.startsWith('/chat')) {
       if (user['role'] != 'warga') {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       return _preloved(m, p, d, q, o, saya);
     }
@@ -825,7 +986,7 @@ class MockBackend implements HttpClientAdapter {
     final penjual = _users[b['penjual_id']]!;
     return {
       ...b,
-      'penjual': {'id': penjual['id'], 'name': penjual['name']},
+      'penjual': {'id': penjual['id'], 'name': penjual['name'], 'foto_url': penjual['foto_url']},
       'milik_saya': b['penjual_id'] == saya,
       'jumlah_favorit': _favorit.where((f) => f.$1 == b['id']).length,
       'difavoritkan': _favorit.contains((b['id'] as int, saya)),
@@ -852,7 +1013,7 @@ class MockBackend implements HttpClientAdapter {
         'status': b['status'],
         'foto': (b['foto'] as List).firstOrNull,
       },
-      'lawan_bicara': {'id': lawan['id'], 'name': lawan['name']},
+      'lawan_bicara': {'id': lawan['id'], 'name': lawan['name'], 'foto_url': lawan['foto_url']},
       'pesan_terakhir': daftar.isEmpty ? null : _pesanJson(daftar.last, saya),
       'unread_count': daftar
           .where((p) => p['pengirim_id'] != saya && p['dibaca_at'] == null)
@@ -904,7 +1065,7 @@ class MockBackend implements HttpClientAdapter {
     }
     if (m == 'GET' && p == '/preloved/saya') {
       return _halaman(
-        'Barang Anda berhasil dimuat.',
+        'Barangmu berhasil dimuat.',
         _barang.values
             .where((b) => b['penjual_id'] == saya)
             .map((b) => _barangJson(b, saya))
@@ -955,14 +1116,14 @@ class MockBackend implements HttpClientAdapter {
           _favorit.remove((b['id'] as int, saya));
           return _sukses('Barang dihapus dari favorit.', _barangJson(b, saya));
         }
-        if (milik) return _gagal(422, 'Anda tidak bisa memfavoritkan barang sendiri.');
+        if (milik) return _gagal(422, 'Kamu tidak bisa memfavoritkan barang sendiri.');
         if (b['status'] != 'tersedia') return _gagal(422, 'Barang ini sudah tidak tersedia.');
         _favorit.add((b['id'] as int, saya));
         return _sukses('Barang disimpan ke favorit.', _barangJson(b, saya));
       }
       if (aksi == null && (m == 'PATCH' || m == 'POST' || m == 'DELETE')) {
         if (!milik) {
-          return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+          return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
         }
         if (m == 'DELETE') {
           _barang.remove(b['id']);
@@ -990,7 +1151,7 @@ class MockBackend implements HttpClientAdapter {
       }
       if (aksi == '/terjual') {
         if (!milik) {
-          return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+          return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
         }
         if (b['status'] != 'tersedia') {
           return _gagal(422, 'Data yang dikirim tidak valid.', {
@@ -1003,12 +1164,12 @@ class MockBackend implements HttpClientAdapter {
       if (aksi == '/lapor') {
         if (milik) {
           return _gagal(422, 'Data yang dikirim tidak valid.', {
-            'alasan': ['Anda tidak bisa melaporkan barang sendiri.'],
+            'alasan': ['Kamu tidak bisa melaporkan barang sendiri.'],
           });
         }
         if (!_sudahMelapor.add('${b['id']}:$saya')) {
           return _gagal(422, 'Data yang dikirim tidak valid.', {
-            'alasan': ['Anda sudah melaporkan barang ini.'],
+            'alasan': ['Kamu sudah melaporkan barang ini.'],
           });
         }
         return _sukses(
@@ -1020,7 +1181,7 @@ class MockBackend implements HttpClientAdapter {
       if (aksi == '/chat') {
         if (milik) {
           return _gagal(422, 'Data yang dikirim tidak valid.', {
-            'preloved_item_id': ['Anda tidak bisa chat dengan barang sendiri.'],
+            'preloved_item_id': ['Kamu tidak bisa chat dengan barang sendiri.'],
           });
         }
         final ada = _chat.values
@@ -1070,7 +1231,7 @@ class MockBackend implements HttpClientAdapter {
       final c = _chat[int.parse(mChat.group(1)!)];
       if (c == null) return _gagal(404, 'Data tidak ditemukan.');
       if (c['pembeli_id'] != saya && c['penjual_id'] != saya) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       final milikChat = _pesan.where((x) => x['percakapan_id'] == c['id']);
 
@@ -1192,7 +1353,13 @@ class MockBackend implements HttpClientAdapter {
         'Daftar penjemputan berhasil dimuat.',
         _jemput.reversed
             .where((j) => j['warga_id'] == saya)
-            .map(_jemputLengkap)
+            .map((j) => {
+                  ..._jemputLengkap(j),
+                  'pesan_belum_dibaca': _pesanJemput
+                      .where((x) => x['penjemputan_id'] == j['id'] && x['pengirim_id'] != saya && x['dibaca'] != true)
+                      .length,
+                  'pesan_terakhir': _pesanTerakhir(j['id'] as int, saya),
+                })
             .toList(),
         o,
       );
@@ -1217,6 +1384,40 @@ class MockBackend implements HttpClientAdapter {
         201,
       );
     }
+    if (m == 'GET' && p == '/warga/pencapaian') {
+      final milik = _setoran.where((s) => s['warga_id'] == saya && s['dibatalkan_at'] == null).toList();
+      double kgDari(Iterable<Map<String, dynamic>> xs) => xs.fold<double>(0, (a, x) => a + (x['total_kg'] as num).toDouble());
+      final donasi = milik.where((s) => s['tipe'] == 'donasi');
+      final totalKg = kgDari(milik);
+      Map<String, dynamic> lencana(String kode, String judul, String ket, num nilai, num target) =>
+          {'kode': kode, 'judul': judul, 'keterangan': ket, 'tercapai': nilai >= target, 'progres': (nilai / target).clamp(0, 1)};
+      return _sukses('Pencapaian berhasil dimuat.', {
+        'jumlah_setor': milik.length,
+        'total_kg': totalKg,
+        'kg_bulan_ini': totalKg,
+        'jumlah_donasi': donasi.length,
+        'kg_donasi': kgDari(donasi),
+        'jemput_selesai': _jemput.where((j) => j['warga_id'] == saya && j['status'] == 'selesai').length,
+        'lencana': [
+          lencana('setor_pertama', 'Langkah pertama', 'Menyetor sampah pertama kali', milik.length, 1),
+          lencana('setor_10', 'Penabung rajin', 'Menyetor 10 kali', milik.length, 10),
+          lencana('kg_10', 'Sepuluh kilo', 'Total setoran 10 kg', totalKg, 10),
+          lencana('donasi_pertama', 'Berbagi', 'Mendonasikan sampah ke bank sampah', donasi.length, 1),
+        ],
+      });
+    }
+    final nilai = RegExp(r'^/warga/penjemputan/(\d+)/nilai$').firstMatch(p);
+    if (m == 'POST' && nilai != null) {
+      final j = _jemput.where((j) => j['id'] == int.parse(nilai.group(1)!) && j['warga_id'] == saya).firstOrNull;
+      if (j == null) return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
+      if (j['status'] != 'selesai' || j['penilaian'] != null) {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {
+          'rating': [j['penilaian'] != null ? 'Penjemputan ini sudah kamu nilai.' : 'Penjemputan hanya bisa dinilai setelah selesai.'],
+        });
+      }
+      j['penilaian'] = {'rating': d['rating'], 'ulasan': d['ulasan'], 'at': _sekarang};
+      return _sukses('Terima kasih atas penilaianmu.', _jemputLengkap(j));
+    }
     final batal = RegExp(r'^/warga/penjemputan/(\d+)/batal$').firstMatch(p);
     if (m == 'POST' && batal != null) {
       final j = _jemput
@@ -1226,7 +1427,7 @@ class MockBackend implements HttpClientAdapter {
           )
           .firstOrNull;
       if (j == null) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       if (j['status'] != 'diajukan') {
         return _gagal(422, 'Data yang dikirim tidak valid.', {
@@ -1395,6 +1596,7 @@ class MockBackend implements HttpClientAdapter {
               'email': u['email'],
               'phone': u['phone'],
               'alamat': u['alamat'],
+              'foto_url': u['foto_url'],
               'saldo': _saldo['${u['id']}:$bank'] ?? 0,
               'sudah_nasabah': _saldo.containsKey('${u['id']}:$bank'),
             },
@@ -1403,10 +1605,29 @@ class MockBackend implements HttpClientAdapter {
       return _halaman('Daftar warga berhasil dimuat.', daftar, o);
     }
     if (m == 'GET' && p == '/bs/setoran') {
-      return _halaman(
-        'Riwayat setoran berhasil dimuat.',
-        _setoran.reversed.where((s) => s['bank_sampah_id'] == bank).toList(),
-        o,
+      final cocok = _setoran.reversed.where((s) {
+        // Tanggal saringan dibandingkan dengan tanggal lokal, seperti WIB di server
+        final tanggal = DateTime.parse(s['created_at'] as String).toLocal().toIso8601String().substring(0, 10);
+        return s['bank_sampah_id'] == bank &&
+            (q['tipe'] == null || s['tipe'] == q['tipe']) &&
+            (q['dari'] == null || tanggal.compareTo('${q['dari']}') >= 0) &&
+            (q['sampai'] == null || tanggal.compareTo('${q['sampai']}') <= 0);
+      }).toList();
+      // Ringkasan hanya menghitung setoran yang berlaku, seperti server
+      final berlaku = cocok.where((s) => s['dibatalkan_at'] == null);
+      double jumlahkan(Iterable<Map<String, dynamic>> d, String k) => d.fold<double>(0, (a, s) => a + (s[k] as num));
+      final (kode, isi) = _halaman('Riwayat setoran berhasil dimuat.', cocok, o);
+      return (
+        kode,
+        {
+          ...isi,
+          'ringkasan': {
+            'jumlah': berlaku.length,
+            'total_kg': jumlahkan(berlaku, 'total_kg'),
+            'kg_donasi': jumlahkan(berlaku.where((s) => s['tipe'] == 'donasi'), 'total_kg'),
+            'total_nilai': jumlahkan(berlaku, 'total_nilai'),
+          },
+        },
       );
     }
     final batalSetoran = RegExp(r'^/bs/setoran/(\d+)/batal$').firstMatch(p);
@@ -1507,6 +1728,7 @@ class MockBackend implements HttpClientAdapter {
           });
         }
         j['status'] = 'selesai';
+        j['selesai_at'] = DateTime.now().toUtc().toIso8601String();
         _armada[j['armada_id']]?['status'] = 'siaga';
       }
       final s = _setoranJson(
@@ -1559,6 +1781,25 @@ class MockBackend implements HttpClientAdapter {
       final j = _jemput.firstWhere(
         (j) => j['id'] == int.parse(ubahJemput.group(1)!),
       );
+      if (d['aksi'] == 'jadwal_ulang' || d['aksi'] == 'batalkan') {
+        if (j['status'] != 'dijadwalkan') {
+          return _gagal(422, 'Data yang dikirim tidak valid.', {
+            'status': ['Hanya penjemputan yang belum berangkat yang bisa diubah.'],
+          });
+        }
+        if (d['aksi'] == 'jadwal_ulang') {
+          // Bentor baru harus menerima tugas ini sendiri
+          if (j['armada_id'] != d['armada_id']) j['diterima_at'] = null;
+          j
+            ..['armada_id'] = d['armada_id']
+            ..['jadwal_at'] = d['jadwal_at'];
+          return _sukses('Jadwal penjemputan diperbarui.', _jemputLengkap(j));
+        }
+        j
+          ..['status'] = 'ditolak'
+          ..['alasan_tolak'] = d['alasan'];
+        return _sukses('Penjemputan dibatalkan.', _jemputLengkap(j));
+      }
       if (j['status'] != 'diajukan') {
         return _gagal(422, 'Data yang dikirim tidak valid.', {
           'status': [
@@ -1570,7 +1811,8 @@ class MockBackend implements HttpClientAdapter {
         j
           ..['status'] = 'dijadwalkan'
           ..['armada_id'] = d['armada_id']
-          ..['jadwal_at'] = d['jadwal_at'];
+          ..['jadwal_at'] = d['jadwal_at']
+          ..['dijadwalkan_at'] = _sekarang;
       } else {
         j
           ..['status'] = 'ditolak'
@@ -1583,13 +1825,45 @@ class MockBackend implements HttpClientAdapter {
         _jemputLengkap(j),
       );
     }
+    // Kinerja tiap bentor bank ini dalam satu bulan, urut dari yang paling banyak menjemput
+    if (m == 'GET' && p == '/bs/kinerja-bentor') {
+      final kini = DateTime.now();
+      final bulan = (q['bulan'] as String?) ?? '${kini.year}-${'${kini.month}'.padLeft(2, '0')}';
+      final daftar = [
+        for (final a in _armada.values.where((a) => a['bank_sampah_id'] == bank))
+          {
+            'armada_id': a['id'],
+            'plat_nomor': a['plat_nomor'],
+            'status': a['status'],
+            'driver': {'id': a['driver_id'], 'name': _users[a['driver_id']]!['name'], 'foto_url': _users[a['driver_id']]!['foto_url']},
+            ..._kinerjaMock(a['id'] as int, (t) => '${t.year}-${'${t.month}'.padLeft(2, '0')}' == bulan),
+          },
+      ]..sort((a, b) => (b['jemput_selesai'] as int).compareTo(a['jemput_selesai'] as int));
+      return _sukses('Kinerja bentor berhasil dimuat.', {'bulan': bulan, 'toleransi_tepat_waktu_menit': 15, 'bentor': daftar});
+    }
     if (m == 'GET' && p == '/bs/armada') {
       final punyaArmada = _armada.values.map((a) => a['driver_id']).toSet();
+      final kini = DateTime.now();
       return _sukses('Daftar armada berhasil dimuat.', {
-        'armada': _armada.values
-            .where((a) => a['bank_sampah_id'] == bank)
-            .map(_armadaJson)
-            .toList(),
+        'armada': _armada.values.where((a) => a['bank_sampah_id'] == bank).map((a) {
+          final hari = _kinerjaMock(a['id'] as int, (t) => t.year == kini.year && t.month == kini.month && t.day == kini.day);
+          final bulan = _kinerjaMock(a['id'] as int, (t) => t.year == kini.year && t.month == kini.month);
+          final lokasi = a['lokasi'] as Map?;
+          return {
+            ..._armadaJson(a),
+            'lokasi': lokasi == null
+                ? null
+                : {
+                    'lat': lokasi['lat'],
+                    'lng': lokasi['lng'],
+                    'diperbarui_at': lokasi['at'],
+                    'basi': DateTime.now().difference(DateTime.parse(lokasi['at'] as String)) > const Duration(minutes: 5),
+                  },
+            'hari_ini': {'jemput_selesai': hari['jemput_selesai'], 'total_kg': hari['total_kg']},
+            'rata2_rating': bulan['rata2_rating'],
+            'jumlah_rating': bulan['jumlah_rating'],
+          };
+        }).toList(),
         'bentor_tanpa_armada': _users.values
             .where(
               (u) =>
@@ -1660,7 +1934,7 @@ class MockBackend implements HttpClientAdapter {
       } else if (target == null ||
           target['role'] != 'bentor' ||
           target['bank_sampah_id'] != bank) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       const sandi = 'sementara8';
       _password[id] = sandi;
@@ -1680,7 +1954,7 @@ class MockBackend implements HttpClientAdapter {
       if (target == null ||
           target['role'] != 'bentor' ||
           target['bank_sampah_id'] != bank) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       final aktif = d['is_aktif'] == true;
       target['is_aktif'] = aktif;
@@ -1715,7 +1989,9 @@ class MockBackend implements HttpClientAdapter {
                   'id': w['id'],
                   'name': w['name'],
                   'phone': w['phone'],
+                  'foto_url': w['foto_url'],
                 },
+                'saldo_nasabah': _saldo['${t['warga_id']}:$bank'] ?? 0,
               };
             })
             .toList(),
@@ -1751,14 +2027,174 @@ class MockBackend implements HttpClientAdapter {
             : 'Penarikan ditolak.',
         {
           ...t,
-          'warga': {'id': w['id'], 'name': w['name'], 'phone': w['phone']},
+          'warga': {'id': w['id'], 'name': w['name'], 'phone': w['phone'], 'foto_url': w['foto_url']},
         },
       );
     }
+    Map<int, (double, double)> stokMock() {
+      final hasil = <int, (double, double)>{};
+      for (final st in _setoran.where((x) => x['bank_sampah_id'] == bank && x['dibatalkan_at'] == null)) {
+        for (final i in st['items'] as List) {
+          final id = i['jenis_sampah_id'] as int;
+          final lama = hasil[id] ?? (0.0, 0.0);
+          hasil[id] = (lama.$1 + (i['berat_kg'] as num).toDouble(), lama.$2);
+        }
+      }
+      for (final pj in _pengepul.where((x) => x['bank_sampah_id'] == bank)) {
+        final id = pj['jenis_sampah_id'] as int;
+        final lama = hasil[id] ?? (0.0, 0.0);
+        hasil[id] = (lama.$1, lama.$2 + (pj['berat_kg'] as num).toDouble());
+      }
+      return hasil;
+    }
+
+    if (p == '/bs/profil-bank/foto') {
+      if (m == 'DELETE') {
+        _bank[bank]!['foto_url'] = null;
+        return _sukses('Foto bank sampah dihapus.', _bank[bank]);
+      }
+      if (m == 'POST') {
+        _bank[bank]!['foto_url'] = _fotoPalsu('foto-bank');
+        return _sukses('Foto bank sampah diperbarui.', _bank[bank]);
+      }
+    }
+    if (p == '/bs/profil-bank') {
+      if (m == 'PATCH') {
+        for (final k in ['no_hp_publik', 'jam_buka', 'alamat']) {
+          if (d.containsKey(k)) _bank[bank]![k] = d[k];
+        }
+        return _sukses('Profil bank sampah diperbarui.', _bank[bank]);
+      }
+      return _sukses('Profil bank sampah berhasil dimuat.', _bank[bank]);
+    }
+    final buku = RegExp(r'^/bs/nasabah/(\d+)/buku-tabungan$').firstMatch(p);
+    if (m == 'GET' && buku != null) {
+      final id = int.parse(buku.group(1)!);
+      if (!_saldo.containsKey('$id:$bank')) return _gagal(404, 'Data tidak ditemukan.');
+      final u = _users[id]!;
+      return _sukses('Buku tabungan berhasil dimuat.', {
+        'warga': {'id': id, 'name': u['name'], 'phone': u['phone']},
+        'saldo': _saldo['$id:$bank'],
+        'penarikan_menunggu': _tarik.any((t) => t['warga_id'] == id && t['bank_sampah_id'] == bank && t['status'] == 'diajukan'),
+        'mutasi': [
+          for (final st in _setoran.where((x) => x['warga_id'] == id && x['bank_sampah_id'] == bank))
+            {
+              'jenis': st['tipe'] == 'donasi' ? 'donasi' : 'setoran',
+              'tanggal': st['created_at'],
+              'keterangan': '${st['tipe'] == 'donasi' ? 'Donasi' : 'Setoran'} ${st['total_kg']} kg',
+              'jumlah': st['tipe'] == 'donasi' ? 0 : st['total_nilai'],
+              'status': st['dibatalkan_at'] == null ? 'berlaku' : 'batal',
+            },
+          for (final t in _tarik.where((x) => x['warga_id'] == id && x['bank_sampah_id'] == bank))
+            {
+              'jenis': 'penarikan',
+              'tanggal': t['created_at'] ?? _sekarang,
+              'keterangan': 'Penarikan saldo',
+              'jumlah': -(t['jumlah'] as num),
+              'status': t['status'],
+            },
+        ],
+      });
+    }
+    if (m == 'GET' && p == '/bs/stok') {
+      final daftar = [
+        for (final e in stokMock().entries)
+          {
+            'jenis_sampah_id': e.key,
+            'nama': _jenis[e.key]?['nama'] ?? 'Jenis sampah',
+            'masuk_kg': e.value.$1,
+            'keluar_kg': e.value.$2,
+            'stok_kg': e.value.$1 - e.value.$2,
+          },
+      ];
+      return _sukses('Stok gudang berhasil dimuat.', {'jenis': daftar});
+    }
+    if (m == 'GET' && p == '/bs/laporan') {
+      final bulan = '${q['bulan'] ?? DateTime.now().toIso8601String().substring(0, 7)}';
+      final milik = _setoran.where((x) {
+        final t = DateTime.parse(x['created_at'] as String).toLocal().toIso8601String();
+        return x['bank_sampah_id'] == bank && x['dibatalkan_at'] == null && t.startsWith(bulan);
+      }).toList();
+      double jumlah(Iterable<Map<String, dynamic>> xs, String k) => xs.fold<double>(0, (a, x) => a + (x[k] as num).toDouble());
+      final jual = milik.where((x) => x['tipe'] == 'jual');
+      final donasi = milik.where((x) => x['tipe'] == 'donasi');
+      final perWarga = <int, List<Map<String, dynamic>>>{};
+      for (final s in milik) {
+        perWarga.putIfAbsent(s['warga_id'] as int, () => []).add(s);
+      }
+      return _sukses('Laporan bulanan berhasil dimuat.', {
+        'periode': bulan,
+        'ringkasan': {
+          'setoran_jual': jual.length,
+          'setoran_jual_kg': jumlah(jual, 'total_kg'),
+          'nilai_setoran_jual': jumlah(jual, 'total_nilai'),
+          'donasi': donasi.length,
+          'donasi_kg': jumlah(donasi, 'total_kg'),
+          'nasabah_aktif': perWarga.length,
+          'jemput_selesai': 0,
+          'penarikan': 0,
+          'nilai_penarikan': 0,
+          'pengepul_kg': 0,
+          'nilai_pengepul': 0,
+          'saldo_nasabah': _saldo.entries.where((e) => e.key.endsWith(':$bank')).fold<double>(0, (a, e) => a + e.value),
+        },
+        'per_jenis': <Map<String, dynamic>>[],
+        'per_nasabah': [
+          for (final e in perWarga.entries)
+            {
+              'nama': _users[e.key]?['name'] ?? 'Warga',
+              'jumlah_setor': e.value.length,
+              'total_kg': jumlah(e.value, 'total_kg'),
+              'total_nilai': jumlah(e.value, 'total_nilai'),
+            },
+        ],
+        'tautan_unduh': '/api/v1/bs/laporan/unduh?bank=$bank&bulan=$bulan&signature=mock',
+        'tautan_berlaku_menit': 10,
+      });
+    }
+    if (m == 'GET' && p == '/bs/kas') {
+      final masuk = _pengepul
+          .where((x) => x['bank_sampah_id'] == bank)
+          .fold<double>(0, (a, x) => a + (x['total'] as num).toDouble());
+      final keluar = _tarik
+          .where((x) => x['bank_sampah_id'] == bank && x['status'] == 'disetujui')
+          .fold<double>(0, (a, x) => a + (x['jumlah'] as num).toDouble());
+      return _sukses('Buku kas berhasil dimuat.', {
+        'bulan': q['bulan'],
+        'pemasukan': masuk,
+        'pengeluaran': keluar,
+        'selisih': masuk - keluar,
+        'nilai_setoran': _setoran
+            .where((x) => x['bank_sampah_id'] == bank && x['tipe'] == 'jual')
+            .fold<double>(0, (a, x) => a + (x['total_nilai'] as num).toDouble()),
+        'kg_masuk': stokMock().values.fold<double>(0, (a, v) => a + v.$1),
+        'kg_terjual': stokMock().values.fold<double>(0, (a, v) => a + v.$2),
+        'saldo_nasabah': _saldo.entries
+            .where((e) => e.key.endsWith(':$bank'))
+            .fold<double>(0, (a, e) => a + e.value),
+        'transaksi': [
+          for (final x in _pengepul.where((x) => x['bank_sampah_id'] == bank))
+            {
+              'jenis': 'pemasukan',
+              'tanggal': x['tanggal'],
+              'keterangan': 'Jual ${x['berat_kg']} kg ${x['jenis_sampah']} ke ${x['nama_pengepul']}',
+              'jumlah': x['total'],
+            },
+        ],
+      });
+    }
+
     if (p == '/bs/penjualan-pengepul') {
       if (m == 'POST') {
         final berat = (d['berat_kg'] as num).toDouble();
         final harga = (d['harga_per_kg'] as num).toDouble();
+        final stok = stokMock()[d['jenis_sampah_id']];
+        final sisa = stok == null ? 0.0 : stok.$1 - stok.$2;
+        if (berat > sisa) {
+          return _gagal(422, 'Data yang dikirim tidak valid.', {
+            'berat_kg': ['Stok gudang jenis ini tinggal ${sisa.toStringAsFixed(sisa % 1 == 0 ? 0 : 2)} kg.'],
+          });
+        }
         if (berat > 100000) {
           return _gagal(422, 'Data yang dikirim tidak valid.', {
             'berat_kg': ['Berat tidak boleh lebih dari 100000.'],
@@ -1816,7 +2252,17 @@ class MockBackend implements HttpClientAdapter {
                   j['armada_id'] == armada['id'] &&
                   status.contains(j['status']),
             )
-            .map(_jemputLengkap)
+            .map((j) {
+              final s = _setoran.where((x) => x['penjemputan_id'] == j['id'] && x['dibatalkan_at'] == null).firstOrNull;
+              return {
+                ..._jemputLengkap(j),
+                'pesan_belum_dibaca': _pesanJemput
+                    .where((x) => x['penjemputan_id'] == j['id'] && x['pengirim_id'] != saya && x['dibaca'] != true)
+                    .length,
+                'pesan_terakhir': _pesanTerakhir(j['id'] as int, saya),
+                'setoran': s == null ? null : {'tipe': s['tipe'], 'total_kg': s['total_kg'], 'total_nilai': s['total_nilai']},
+              };
+            })
             .toList(),
         o,
       );
@@ -1827,7 +2273,7 @@ class MockBackend implements HttpClientAdapter {
         (j) => j['id'] == int.parse(timbang.group(1)!),
       );
       if (armada == null || j['armada_id'] != armada['id']) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       // Warga dan penjemputan selalu dari tugas, seperti di server asli
       return _bs(
@@ -1841,10 +2287,10 @@ class MockBackend implements HttpClientAdapter {
       );
     }
     final ubah = RegExp(r'^/bentor/tugas/(\d+)/status$').firstMatch(p);
-    if (m == 'PATCH' && ubah != null) {
+    if ((m == 'PATCH' || (m == 'POST' && d['_method'] == 'PATCH')) && ubah != null) {
       final j = _jemput.firstWhere((j) => j['id'] == int.parse(ubah.group(1)!));
       if (armada == null || j['armada_id'] != armada['id']) {
-        return _gagal(403, 'Anda tidak memiliki akses ke fitur ini.');
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
       }
       final sah = {'dijadwalkan': 'menuju', 'menuju': 'diambil'}[j['status']];
       if (sah != d['status']) {
@@ -1854,9 +2300,161 @@ class MockBackend implements HttpClientAdapter {
           ],
         });
       }
+      final adaFoto = o.data is FormData && (o.data as FormData).files.isNotEmpty;
+      if (adaFoto && d['status'] != 'diambil') {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {
+          'foto_bukti': ['Foto bukti hanya untuk status diambil.'],
+        });
+      }
       j['status'] = d['status'];
+      // Berangkat menjemput berarti tugas sudah diterima
+      j['diterima_at'] ??= _sekarang;
       if (d['status'] == 'menuju') armada['status'] = 'bertugas';
+      // Lokasi tetap untuk peta armada selama bentor online; warga hanya melihatnya saat menuju
+      if (d['status'] == 'diambil') j['diambil_at'] = _sekarang;
+      if (adaFoto) j['foto_bukti_url'] = 'http://mock/storage/bukti-jemput/${j['id']}.jpg';
       return _sukses('Status diperbarui.', _jemputLengkap(j));
+    }
+    final terima = RegExp(r'^/bentor/tugas/(\d+)/terima$').firstMatch(p);
+    if (m == 'POST' && terima != null) {
+      final j = _jemput.firstWhere((j) => j['id'] == int.parse(terima.group(1)!));
+      if (armada == null || j['armada_id'] != armada['id']) {
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
+      }
+      if (j['status'] != 'dijadwalkan' && j['status'] != 'menuju') {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {
+          'status': ['Hanya tugas yang belum diambil yang bisa diterima.'],
+        });
+      }
+      if (j['diterima_at'] == null) {
+        j['diterima_at'] = _sekarang;
+        _beritahu(j['warga_id'] as int, 'jemput_diterima', 'Bentor sudah menerima tugas',
+            '${_users[saya]!['name']} sudah menerima tugas jemputmu dan akan datang sesuai jadwal.', {'penjemputan': j['id'] as int});
+      }
+      return _sukses('Tugas diterima.', _jemputLengkap(j));
+    }
+    // Sudah sampai di lokasi warga: hanya saat menuju; mengulang tidak mengubah waktunya
+    final sampai = RegExp(r'^/bentor/tugas/(\d+)/sampai$').firstMatch(p);
+    if (m == 'POST' && sampai != null) {
+      final j = _jemput.firstWhere((j) => j['id'] == int.parse(sampai.group(1)!));
+      if (armada == null || j['armada_id'] != armada['id']) {
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
+      }
+      if (j['status'] != 'menuju') {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {
+          'status': ['Tandai sampai hanya bisa saat kamu sedang menuju lokasi warga.'],
+        });
+      }
+      if (j['sampai_at'] == null) {
+        j['sampai_at'] = _sekarang;
+        _beritahu(j['warga_id'] as int, 'jemput_sampai', 'Bentor sudah sampai',
+            '${_users[saya]!['name']} sudah sampai di lokasimu. Serahkan sampahmu untuk ditimbang.', {'penjemputan': j['id'] as int});
+      }
+      return _sukses('Warga sudah dikabari kamu sampai.', _jemputLengkap(j));
+    }
+    final kendala = RegExp(r'^/bentor/tugas/(\d+)/kendala$').firstMatch(p);
+    if (m == 'POST' && kendala != null) {
+      final j = _jemput.firstWhere((j) => j['id'] == int.parse(kendala.group(1)!));
+      if (armada == null || j['armada_id'] != armada['id']) {
+        return _gagal(403, 'Kamu tidak punya akses ke fitur ini.');
+      }
+      if (j['status'] != 'dijadwalkan' && j['status'] != 'menuju') {
+        return _gagal(422, 'Data yang dikirim tidak valid.', {
+          'status': ['Kendala hanya bisa dilaporkan sebelum sampah diambil.'],
+        });
+      }
+      const label = {
+        'warga_tidak_ada': 'Warga tidak ada di tempat',
+        'alamat_tidak_ditemukan': 'Alamat tidak ditemukan',
+        'sampah_tidak_ada': 'Sampah tidak tersedia',
+        'kendaraan_bermasalah': 'Kendaraan bermasalah',
+        'lainnya': 'Kendala lain',
+      };
+      j
+        ..['status'] = 'diajukan'
+        ..['armada_id'] = null
+        ..['jadwal_at'] = null
+        ..['diterima_at'] = null
+        ..['sampai_at'] = null
+        ..['kendala'] = {'alasan': d['alasan'], 'label': label[d['alasan']], 'catatan': d['catatan'], 'at': _sekarang};
+      armada['status'] = 'siaga';
+      return _sukses('Kendala dilaporkan. Bank sampah akan menjadwalkan ulang.', _jemputLengkap(j));
+    }
+    // Lokasi dibagikan selama online (siaga/bertugas); istirahat menolak dan menghapusnya
+    if (m == 'POST' && p == '/bentor/lokasi') {
+      if (armada == null) return _gagal(404, 'Data tidak ditemukan.');
+      if (armada['status'] == 'nonaktif') {
+        armada.remove('lokasi');
+        return _gagal(422, 'Lokasi tidak dibagikan saat istirahat.');
+      }
+      armada['lokasi'] = {
+        'lat': (d['lat'] as num).toDouble(),
+        'lng': (d['lng'] as num).toDouble(),
+        'at': DateTime.now().toUtc().toIso8601String(),
+      };
+      return _sukses('Lokasi dibagikan.');
+    }
+    if (m == 'GET' && p == '/bentor/rekap') {
+      final kini = DateTime.now();
+      Map<String, dynamic> hitung(bool Function(DateTime t) masuk) {
+        final ids = {
+          for (final j in _jemput)
+            if (armada != null &&
+                j['armada_id'] == armada['id'] &&
+                j['status'] == 'selesai' &&
+                j['selesai_at'] != null &&
+                masuk(DateTime.parse(j['selesai_at'] as String).toLocal()))
+              j['id'],
+        };
+        final kgTotal = _setoran
+            .where((x) => ids.contains(x['penjemputan_id']) && x['dibatalkan_at'] == null)
+            .fold<double>(0, (a, x) => a + (x['total_kg'] as num).toDouble());
+        final nilai = [
+          for (final j in _jemput)
+            if (ids.contains(j['id']) && j['penilaian'] != null) ((j['penilaian'] as Map)['rating'] as int),
+        ];
+        return {
+          'jemput_selesai': ids.length,
+          'total_kg': kgTotal,
+          'rata2_rating': nilai.isEmpty ? null : nilai.reduce((a, b) => a + b) / nilai.length,
+          'jumlah_rating': nilai.length,
+        };
+      }
+
+      final awal = DateTime(kini.year, kini.month, kini.day - 6);
+      final ulasan = [
+        for (final j in _jemput.reversed)
+          if (armada != null && j['armada_id'] == armada['id'] && j['penilaian'] != null)
+            {
+              'rating': (j['penilaian'] as Map)['rating'],
+              'ulasan': (j['penilaian'] as Map)['ulasan'],
+              'warga': '${_users[j['warga_id']]!['name']}'.split(' ').first,
+              'at': (j['penilaian'] as Map)['at'],
+            },
+      ];
+      final performa = _kinerjaMock(armada?['id'] as int? ?? 0, (t) => t.year == kini.year && t.month == kini.month);
+      return _sukses('Rekap kerja berhasil dimuat.', {
+        'performa_bulan_ini': {
+          'tepat_waktu_persen': performa['tepat_waktu_persen'],
+          'respons_menit': performa['respons_menit'],
+          'toleransi_tepat_waktu_menit': 15,
+        },
+        'hari_ini': hitung((t) => t.year == kini.year && t.month == kini.month && t.day == kini.day),
+        'bulan_ini': hitung((t) => t.year == kini.year && t.month == kini.month),
+        'tujuh_hari': [
+          for (var i = 0; i < 7; i++)
+            () {
+              final hari = DateTime(awal.year, awal.month, awal.day + i);
+              final h = hitung((t) => t.year == hari.year && t.month == hari.month && t.day == hari.day);
+              return {
+                'tanggal': hari.toIso8601String().substring(0, 10),
+                'jemput_selesai': h['jemput_selesai'],
+                'total_kg': h['total_kg'],
+              };
+            }(),
+        ],
+        'ulasan_terbaru': ulasan.take(5).toList(),
+      });
     }
     if (m == 'GET' && p == '/bentor/armada') {
       if (armada == null) return _gagal(404, 'Data tidak ditemukan.');
@@ -1865,6 +2463,7 @@ class MockBackend implements HttpClientAdapter {
     if (m == 'PATCH' && p == '/bentor/armada/status') {
       if (armada == null) return _gagal(404, 'Data tidak ditemukan.');
       armada['status'] = d['status'];
+      if (d['status'] == 'nonaktif') armada.remove('lokasi');
       return _sukses('Status armada diperbarui.', _armadaJson(armada));
     }
     return _gagal(404, 'Data tidak ditemukan.');

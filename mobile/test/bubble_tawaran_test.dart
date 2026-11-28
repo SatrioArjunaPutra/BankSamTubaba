@@ -25,10 +25,10 @@ void main() {
     expect((kotak.decoration as BoxDecoration).border, isNotNull);
   });
 
-  testWidgets('tawaran sendiri berlabel "Tawaran Anda" dan rata kanan', (tester) async {
+  testWidgets('tawaran sendiri berlabel "Tawaranmu" dan rata kanan', (tester) async {
     await _pasang(tester, const PesanTampil(kunci: 's2', pesan: PesanChat(id: 2, milikSaya: true, tawaranHarga: 99500)));
 
-    expect(find.text('Tawaran Anda'), findsOneWidget);
+    expect(find.text('Tawaranmu'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('nilai-tawaran'))).data, 'Rp 99.500');
     expect(tester.widget<Align>(find.byType(Align).first).alignment, Alignment.centerRight);
   });

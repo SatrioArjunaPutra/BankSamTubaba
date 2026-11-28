@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Pencil, Plus, Power, Recycle, X } from 'lucide-react';
+import { BookOpen, Check, Pencil, Plus, Power, Recycle, X } from 'lucide-react';
 import useFetch from '../hooks/useFetch';
 import { ambilJenisSampah, tambahJenisSampah, ubahJenisSampah } from '../services/api';
 import { useToast } from '../components/Toast';
@@ -13,6 +13,7 @@ export default function JenisSampah() {
   const [menyimpan, setMenyimpan] = useState(false);
   const [edit, setEdit] = useState(null); // { id, nama }
   const [sibuk, setSibuk] = useState(null);
+  const [panduan, setPanduan] = useState(null); // { id, teks }
 
   const daftar = data?.data ?? [];
 
@@ -41,6 +42,20 @@ export default function JenisSampah() {
       refetch();
     } catch (err) {
       toast.gagal(err.pesanField?.nama || err.message);
+    } finally {
+      setSibuk(null);
+    }
+  };
+
+  const ubahPanduan = async (jenis) => {
+    setSibuk(jenis.id);
+    try {
+      await ubahJenisSampah(jenis.id, { panduan: panduan.teks.trim() || null });
+      toast.sukses(`Panduan pilah ${jenis.nama} disimpan.`);
+      setPanduan(null);
+      refetch();
+    } catch (err) {
+      toast.gagal(err.pesanField?.panduan || err.message);
     } finally {
       setSibuk(null);
     }
@@ -77,7 +92,8 @@ export default function JenisSampah() {
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-white/5">
             {daftar.map((j) => (
-              <li key={j.id} className="py-2.5 flex items-center gap-3">
+              <li key={j.id} className="py-2.5">
+                <div className="flex items-center gap-3">
                 {edit?.id === j.id ? (
                   <form
                     className="flex-1 flex items-center gap-2"
@@ -99,8 +115,16 @@ export default function JenisSampah() {
                     <div className="flex-1">
                       <span className="font-medium text-slate-900 dark:text-white">{j.nama}</span>
                       <span className="ml-2 text-xs font-mono text-slate-500">/{j.satuan}</span>
+                      {j.panduan ? (
+                        <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{j.panduan}</p>
+                      ) : (
+                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Belum ada panduan pilah</p>
+                      )}
                     </div>
                     {j.is_aktif ? <Lencana warna="hijau">Aktif</Lencana> : <Lencana>Nonaktif</Lencana>}
+                    <Tombol varian="sekunder" onClick={() => setPanduan({ id: j.id, teks: j.panduan ?? '' })} title="Ubah panduan pilah">
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </Tombol>
                     <Tombol varian="sekunder" onClick={() => setEdit({ id: j.id, nama: j.nama })} title="Ubah nama">
                       <Pencil className="w-3.5 h-3.5" />
                     </Tombol>
@@ -113,6 +137,36 @@ export default function JenisSampah() {
                       <Power className="w-3.5 h-3.5" />
                     </Tombol>
                   </>
+                )}
+                </div>
+                {panduan?.id === j.id && (
+                  <form
+                    className="mt-2 flex flex-col gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      ubahPanduan(j);
+                    }}
+                  >
+                    <textarea
+                      className="form-input"
+                      rows={3}
+                      maxLength={500}
+                      autoFocus
+                      aria-label={`Panduan pilah ${j.nama}`}
+                      placeholder="Mis. Diterima: botol minuman, gelas plastik. Kosongkan dan bilas. Tidak diterima: plastik berminyak."
+                      value={panduan.teks}
+                      onChange={(e) => setPanduan({ ...panduan, teks: e.target.value })}
+                    />
+                    <div className="flex items-center gap-2 justify-end">
+                      <span className="text-xs text-slate-500 mr-auto">{panduan.teks.length}/500 · tampil di aplikasi warga</span>
+                      <Tombol type="button" varian="sekunder" onClick={() => setPanduan(null)}>
+                        Batal
+                      </Tombol>
+                      <Tombol type="submit" loading={sibuk === j.id}>
+                        <Check className="w-3.5 h-3.5" /> Simpan panduan
+                      </Tombol>
+                    </div>
+                  </form>
                 )}
               </li>
             ))}

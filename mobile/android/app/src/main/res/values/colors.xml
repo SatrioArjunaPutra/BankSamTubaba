@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hijau tua aplikasi (TemaAplikasi.hijauPekat), dipakai layar pembuka -->
+    <color name="hijau_pekat">#0E3B26</color>
+</resources>

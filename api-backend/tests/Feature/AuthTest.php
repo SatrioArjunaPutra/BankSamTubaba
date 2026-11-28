@@ -171,7 +171,7 @@ class AuthTest extends TestCase
 
         $this->postJson('/api/v1/auth/login', ['email' => 'nonaktif@example.com', 'password' => 'password', 'role' => 'bentor'])
             ->assertForbidden()
-            ->assertJsonPath('pesan', 'Akun Anda dinonaktifkan. Hubungi pengelola.');
+            ->assertJsonPath('pesan', 'Akunmu dinonaktifkan. Hubungi pengelola.');
     }
 
     public function test_login_peran_tidak_dikenal_ditolak_validasi(): void

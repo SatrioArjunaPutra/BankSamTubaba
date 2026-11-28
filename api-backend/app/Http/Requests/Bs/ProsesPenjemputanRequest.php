@@ -2,10 +2,11 @@
 
 namespace App\Http\Requests\Bs;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * PATCH /bs/penjemputan/{id}: {aksi: jadwalkan|tolak, armada_id?, jadwal_at?, alasan?}
+ * PATCH /bs/penjemputan/{id}: {aksi: jadwalkan|tolak|jadwal_ulang|batalkan, armada_id?, jadwal_at?, alasan?}
  */
 class ProsesPenjemputanRequest extends FormRequest
 {
@@ -15,15 +16,16 @@ class ProsesPenjemputanRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'aksi' => ['required', 'in:jadwalkan,tolak'],
-            'armada_id' => ['required_if:aksi,jadwalkan', 'nullable', 'integer'],
-            'jadwal_at' => ['required_if:aksi,jadwalkan', 'nullable', 'date'],
-            'alasan' => ['required_if:aksi,tolak', 'nullable', 'string', 'max:255'],
+            // tolak: permintaan baru; jadwal_ulang & batalkan: yang sudah dijadwalkan
+            'aksi' => ['required', 'in:jadwalkan,tolak,jadwal_ulang,batalkan'],
+            'armada_id' => ['required_if:aksi,jadwalkan,jadwal_ulang', 'nullable', 'integer'],
+            'jadwal_at' => ['required_if:aksi,jadwalkan,jadwal_ulang', 'nullable', 'date'],
+            'alasan' => ['required_if:aksi,tolak,batalkan', 'nullable', 'string', 'max:255'],
         ];
     }
 

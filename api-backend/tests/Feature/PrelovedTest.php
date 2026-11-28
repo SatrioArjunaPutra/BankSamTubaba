@@ -167,7 +167,7 @@ class PrelovedTest extends TestCase
         $this->postJson("/api/v1/preloved/{$barang->id}/lapor", ['alasan' => 'Barang palsu'])->assertCreated();
         $this->postJson("/api/v1/preloved/{$barang->id}/lapor", ['alasan' => 'Barang palsu dan menipu'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.alasan.0', 'Anda sudah melaporkan barang ini.');
+            ->assertJsonPath('errors.alasan.0', 'Kamu sudah melaporkan barang ini.');
         $this->assertSame(1, LaporanPreloved::count());
         $this->assertSame('Barang palsu', LaporanPreloved::first()->alasan);
 

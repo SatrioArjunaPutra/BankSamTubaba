@@ -5,7 +5,11 @@ import 'package:image_picker/image_picker.dart';
 import 'api/api_client.dart';
 import 'models/bank_sampah.dart';
 import 'models/operasional.dart';
+import 'models/gudang.dart';
+import 'models/lokasi_bentor.dart';
 import 'models/pemberitahuan.dart';
+import 'models/pencapaian.dart';
+import 'models/pesan_jemput.dart';
 import 'models/transaksi.dart';
 import 'models/user.dart';
 import 'providers.dart';
@@ -59,6 +63,16 @@ class UmumRepository {
   Future<User> ubahProfil(Map<String, dynamic> data) async =>
       _data(await _api.patch('/me', data: data), User.dariJson);
 
+  /// Data akun terbaru, mis. setelah foto bank sampah diganti.
+  Future<User> saya() async => _data(await _api.get('/me'), User.dariJson);
+
+  Future<User> unggahFotoProfil(XFile foto) async => _data(
+    await _api.post('/me/foto', data: FormData.fromMap({'foto': await berkasUnggah(foto)})),
+    User.dariJson,
+  );
+
+  Future<User> hapusFotoProfil() async => _data(await _api.delete('/me/foto'), User.dariJson);
+
   Future<String> ubahPassword(String lama, String baru) async {
     final body = await _api.put(
       '/me/password',
@@ -96,6 +110,21 @@ class UmumRepository {
   Future<void> bacaPemberitahuan(int id) => _api.post('/pemberitahuan/$id/baca');
 
   Future<void> bacaSemuaPemberitahuan() => _api.post('/pemberitahuan/baca-semua');
+
+  /// Chat penjemputan; [setelahId] untuk polling pesan baru saja.
+  Future<PercakapanJemput> percakapanJemput(int penjemputanId, {int? setelahId}) async => _data(
+    await _api.get('/penjemputan/$penjemputanId/pesan', query: {'after_id': ?setelahId}),
+    PercakapanJemput.dariJson,
+  );
+
+  Future<PesanJemput> kirimPesanJemput(int penjemputanId, String isi) async =>
+      _data(await _api.post('/penjemputan/$penjemputanId/pesan', data: {'isi': isi}), PesanJemput.dariJson);
+
+  Future<void> bacaPesanJemput(int penjemputanId) => _api.post('/penjemputan/$penjemputanId/pesan/baca');
+
+  /// Posisi bentor untuk penjemputan ini (warga pemilik dan pengelola bank itu).
+  Future<LokasiBentor> lokasiBentor(int penjemputanId) async =>
+      _data(await _api.get('/penjemputan/$penjemputanId/lokasi-bentor'), LokasiBentor.dariJson);
 }
 
 class WargaRepository {
@@ -142,6 +171,13 @@ class WargaRepository {
 
   Future<Penjemputan> batalJemput(int id) async => _data(
     await _api.post('/warga/penjemputan/$id/batal'),
+    Penjemputan.dariJson,
+  );
+
+  Future<Pencapaian> pencapaian() async => _data(await _api.get('/warga/pencapaian'), Pencapaian.dariJson);
+
+  Future<Penjemputan> nilaiJemput(int id, int rating, String? ulasan) async => _data(
+    await _api.post('/warga/penjemputan/$id/nilai', data: {'rating': rating, 'ulasan': ?ulasan}),
     Penjemputan.dariJson,
   );
 
@@ -200,8 +236,13 @@ class BankSampahRepository {
         halaman: halaman,
       );
 
-  Future<Halaman<Setoran>> setoran({int halaman = 1}) =>
-      _api.daftar('/bs/setoran', Setoran.dariJson, halaman: halaman);
+  /// Riwayat setoran dengan saringan tipe dan tanggal WIB (yyyy-MM-dd).
+  Future<Halaman<Setoran>> setoran({int halaman = 1, String? tipe, String? dari, String? sampai}) => _api.daftar(
+    '/bs/setoran',
+    Setoran.dariJson,
+    query: {'tipe': tipe, 'dari': dari, 'sampai': sampai},
+    halaman: halaman,
+  );
 
   /// Kembalikan setoran dan saldo warga setelahnya.
   Future<(Setoran, double)> catatSetoran({
@@ -244,6 +285,57 @@ class BankSampahRepository {
         query: {'status': status},
         halaman: halaman,
       );
+
+  Future<BankSampah> profilBank() async => _data(await _api.get('/bs/profil-bank'), BankSampah.dariJson);
+
+  Future<BankSampah> ubahProfilBank(Map<String, dynamic> data) async =>
+      _data(await _api.patch('/bs/profil-bank', data: data), BankSampah.dariJson);
+
+  Future<BankSampah> unggahFotoBank(XFile foto) async => _data(
+    await _api.post('/bs/profil-bank/foto', data: FormData.fromMap({'foto': await berkasUnggah(foto)})),
+    BankSampah.dariJson,
+  );
+
+  Future<BankSampah> hapusFotoBank() async => _data(await _api.delete('/bs/profil-bank/foto'), BankSampah.dariJson);
+
+  /// Saldo dan mutasi satu nasabah; warga yang bukan nasabah bank ini ditolak (404).
+  Future<Map<String, dynamic>> bukuTabungan(int wargaId) async =>
+      ((await _api.get('/bs/nasabah/$wargaId/buku-tabungan'))['data'] as Map).cast<String, dynamic>();
+
+  Future<List<StokJenis>> stok() async {
+    final body = await _api.get('/bs/stok');
+    final jenis = ((body['data'] as Map)['jenis'] as List?) ?? const [];
+    return [for (final j in jenis) StokJenis.dariJson((j as Map).cast())];
+  }
+
+  /// [bulan] dalam format "2026-11".
+  Future<BukuKas> kas(String bulan) async => _data(await _api.get('/bs/kas', query: {'bulan': bulan}), BukuKas.dariJson);
+
+  Future<LaporanBulanan> laporan(String bulan) async =>
+      _data(await _api.get('/bs/laporan', query: {'bulan': bulan}), LaporanBulanan.dariJson);
+
+  /// Alamat lengkap tautan unduh; tautan dari API relatif terhadap host API.
+  Uri alamatUnduh(LaporanBulanan laporan) => Uri.parse(_api.dio.options.baseUrl).resolve(laporan.tautanUnduh);
+
+  /// Kinerja tiap bentor dalam sebulan ([bulan] "2026-11"; kosong berarti bulan ini).
+  Future<List<KinerjaArmada>> kinerjaBentor({String? bulan}) async {
+    final data = ((await _api.get('/bs/kinerja-bentor', query: {'bulan': ?bulan}))['data'] as Map).cast<String, dynamic>();
+    return [for (final b in (data['bentor'] as List? ?? const [])) KinerjaArmada.dariJson((b as Map).cast())];
+  }
+
+  /// Ganti bentor atau waktu sebelum bentor berangkat.
+  Future<Penjemputan> jadwalUlang(int id, int armadaId, DateTime jadwal) async => _data(
+        await _api.patch('/bs/penjemputan/$id', data: {
+          'aksi': 'jadwal_ulang',
+          'armada_id': armadaId,
+          'jadwal_at': jadwal.toUtc().toIso8601String(),
+        }),
+        Penjemputan.dariJson,
+      );
+
+  /// Batalkan penjemputan yang sudah dijadwalkan; warga dan bentor dikabari.
+  Future<Penjemputan> batalkanJemput(int id, String alasan) async =>
+      _data(await _api.patch('/bs/penjemputan/$id', data: {'aksi': 'batalkan', 'alasan': alasan}), Penjemputan.dariJson);
 
   Future<Penjemputan> jadwalkan(int id, int armadaId, DateTime jadwal) async =>
       _data(
@@ -349,6 +441,13 @@ class BentorRepository {
   BentorRepository(this._api);
   final ApiClient _api;
 
+  /// Hanya diterima server saat bentor punya tugas berstatus menuju.
+  Future<void> bagikanLokasi(double lat, double lng) => _api.post('/bentor/lokasi', data: {'lat': lat, 'lng': lng});
+
+  /// Tugas kembali ke bank sampah untuk dijadwalkan ulang.
+  Future<void> laporKendala(int id, String alasan, String? catatan) =>
+      _api.post('/bentor/tugas/$id/kendala', data: {'alasan': alasan, 'catatan': ?catatan});
+
   Future<Halaman<Penjemputan>> tugas({String? status, int halaman = 1}) =>
       _api.daftar(
         '/bentor/tugas',
@@ -357,10 +456,28 @@ class BentorRepository {
         halaman: halaman,
       );
 
-  Future<Penjemputan> ubahStatusTugas(int id, String status) async => _data(
-    await _api.patch('/bentor/tugas/$id/status', data: {'status': status}),
+  /// Foto bukti (opsional, hanya untuk "diambil") dikirim multipart lewat POST + _method=PATCH.
+  Future<Penjemputan> ubahStatusTugas(int id, String status, {XFile? fotoBukti}) async => _data(
+    fotoBukti == null
+        ? await _api.patch('/bentor/tugas/$id/status', data: {'status': status})
+        : await _api.post(
+            '/bentor/tugas/$id/status',
+            data: FormData.fromMap({'_method': 'PATCH', 'status': status, 'foto_bukti': await berkasUnggah(fotoBukti)}),
+          ),
     Penjemputan.dariJson,
   );
+
+  /// Rekap kerja hari ini, bulan ini, tujuh hari terakhir (WIB), dan ulasan terbaru.
+  Future<RekapBentor> rekap() async =>
+      RekapBentor.dariJson((await _api.get('/bentor/rekap'))['data'] as Map<String, dynamic>);
+
+  /// Terima tugas yang ditugaskan bank sampah, seperti menerima order.
+  Future<Penjemputan> terimaTugas(int id) async =>
+      _data(await _api.post('/bentor/tugas/$id/terima'), Penjemputan.dariJson);
+
+  /// Tandai sudah sampai di lokasi warga; warga dikabari, timer tunggu memakai waktu server.
+  Future<Penjemputan> tandaiSampai(int id) async =>
+      _data(await _api.post('/bentor/tugas/$id/sampai'), Penjemputan.dariJson);
 
   /// Hasil timbang di lokasi. Kembalikan setoran dan saldo warga setelahnya.
   Future<(Setoran, double)> catatSetoranTugas({

@@ -27,7 +27,7 @@ class AkunAktifTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/me')
             ->assertForbidden()
-            ->assertJsonPath('pesan', 'Akun Anda dinonaktifkan. Hubungi pengelola.');
+            ->assertJsonPath('pesan', 'Akunmu dinonaktifkan. Hubungi pengelola.');
     }
 
     public function test_operator_dan_bentor_tanpa_bank_sampah_ditolak(): void

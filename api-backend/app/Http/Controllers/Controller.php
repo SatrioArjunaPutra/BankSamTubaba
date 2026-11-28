@@ -25,8 +25,11 @@ abstract class Controller
      * Collection (termasuk hasil paginate) dengan status & pesan; pagination
      * otomatis menambahkan "meta" dan "links".
      */
-    protected function daftar(AnonymousResourceCollection $collection, string $pesan): AnonymousResourceCollection
+    /**
+     * @param  array<string, mixed>  $tambahan  data pelengkap di samping "data", mis. ringkasan
+     */
+    protected function daftar(AnonymousResourceCollection $collection, string $pesan, array $tambahan = []): AnonymousResourceCollection
     {
-        return $collection->additional(['status' => 'sukses', 'pesan' => $pesan]);
+        return $collection->additional(['status' => 'sukses', 'pesan' => $pesan, ...$tambahan]);
     }
 }

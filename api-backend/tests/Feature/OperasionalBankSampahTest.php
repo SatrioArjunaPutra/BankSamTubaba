@@ -130,9 +130,15 @@ class OperasionalBankSampahTest extends TestCase
 
     public function test_penjualan_pengepul_total_dihitung_dan_terisolasi(): void
     {
-        $bankA = $this->bank();
+        $bankA = $this->bank(['Plastik' => 3000]);
         $bankB = $this->bank();
         Sanctum::actingAs($this->operator($bankA));
+
+        // Stok gudang harus cukup sebelum dijual ke pengepul
+        $this->postJson('/api/v1/bs/setoran', [
+            'warga_id' => $this->warga()->id, 'tipe' => 'jual',
+            'items' => [['jenis_sampah_id' => $this->jenis('Plastik')->id, 'berat_kg' => 130]],
+        ])->assertCreated();
 
         $this->postJson('/api/v1/bs/penjualan-pengepul', [
             'nama_pengepul' => 'CV Daya Murni',

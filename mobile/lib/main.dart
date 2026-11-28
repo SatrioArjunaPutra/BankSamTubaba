@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -25,15 +26,50 @@ class AplikasiBankSampah extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Bank Sampah Tubaba',
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark,
-        child: child!,
+      builder: (context, child) => _BingkaiHp(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: child!,
+        ),
       ),
       theme: TemaAplikasi.terang(),
       routerConfig: ref.watch(routerProvider),
       locale: const Locale('id', 'ID'),
       supportedLocales: const [Locale('id', 'ID')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    );
+  }
+}
+
+/// Di layar lebar (browser laptop) aplikasi tampil selebar HP di tengah layar,
+/// bukan melebar sampai tepi. Aplikasi Android tidak terpengaruh.
+class _BingkaiHp extends StatelessWidget {
+  const _BingkaiHp({required this.child});
+
+  final Widget child;
+
+  static const _lebarMaks = 440.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    if (!kIsWeb || mq.size.width <= 600) return child;
+    return ColoredBox(
+      color: const Color(0xFFDDE5DF),
+      child: Center(
+        child: Container(
+          width: _lebarMaks,
+          decoration: BoxDecoration(
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 40, offset: const Offset(0, 12))],
+          ),
+          child: ClipRect(
+            child: MediaQuery(
+              data: mq.copyWith(size: Size(_lebarMaks, mq.size.height)),
+              child: child,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

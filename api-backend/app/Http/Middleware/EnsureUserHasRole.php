@@ -27,7 +27,7 @@ class EnsureUserHasRole
         if (! $user || ! $user->hasRole(...$allowed)) {
             return response()->json([
                 'status' => 'gagal',
-                'pesan' => 'Anda tidak memiliki akses ke fitur ini.',
+                'pesan' => 'Kamu tidak punya akses ke fitur ini.',
             ], 403);
         }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Warga;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Warga\AjukanPenjemputanRequest;
+use App\Http\Requests\Warga\NilaiPenjemputanRequest;
 use App\Http\Resources\PenjemputanResource;
 use App\Models\Penjemputan;
 use App\Services\PenjemputanService;
@@ -16,8 +17,13 @@ class PenjemputanController extends Controller
 
     public function index(Request $request)
     {
-        $penjemputan = Penjemputan::with(['bankSampah', 'armada.driver'])
-            ->where('warga_id', $request->user()->id)
+        $wargaId = $request->user()->id;
+        $penjemputan = Penjemputan::with(['bankSampah', 'armada.driver', 'pesanTerakhir'])
+            // Pesan bentor yang belum dibaca, untuk angka di tab Pesan
+            ->withCount(['pesan as pesan_belum_dibaca' => fn ($q) => $q
+                ->where('pengirim_id', '!=', $wargaId)
+                ->whereNull('dibaca_at')])
+            ->where('warga_id', $wargaId)
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->latest()
             ->latest('id')
@@ -45,5 +51,14 @@ class PenjemputanController extends Controller
         $penjemputan = $this->service->batal($penjemputan);
 
         return $this->sukses('Permintaan jemput dibatalkan.', new PenjemputanResource($penjemputan->load('bankSampah')));
+    }
+
+    public function nilai(NilaiPenjemputanRequest $request, Penjemputan $penjemputan)
+    {
+        Gate::authorize('nilai', $penjemputan);
+
+        $penjemputan = $this->service->nilai($penjemputan, $request->integer('rating'), $request->validated('ulasan'));
+
+        return $this->sukses('Terima kasih atas penilaianmu.', new PenjemputanResource($penjemputan->load(['bankSampah', 'armada.driver'])));
     }
 }

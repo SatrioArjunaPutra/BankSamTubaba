@@ -251,7 +251,7 @@ class SetoranService
 
         if (! $penjemputan || (int) $penjemputan->bank_sampah_id !== $bankId || (int) $penjemputan->warga_id !== $wargaId) {
             throw ValidationException::withMessages([
-                'penjemputan_id' => 'Penjemputan tidak ditemukan untuk warga ini di bank sampah Anda.',
+                'penjemputan_id' => 'Penjemputan tidak ditemukan untuk warga ini di bank sampahmu.',
             ]);
         }
 

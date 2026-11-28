@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'gerak.dart' show TransisiHalaman;
+
 /// Token visual dari referensi HTML Bank Sampah.
 class TemaAplikasi {
   static const hijau = Color(0xFF15803D);
@@ -49,11 +51,15 @@ class TemaAplikasi {
     );
     return dasar.copyWith(
       scaffoldBackgroundColor: latar,
-      // Halaman masuk dari samping seperti aplikasi HP pada umumnya
+      // Transisi halus bergaya shared axis di semua platform (termasuk browser HP)
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.android: TransisiHalaman(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: TransisiHalaman(),
+          TargetPlatform.linux: TransisiHalaman(),
+          TargetPlatform.macOS: TransisiHalaman(),
+          TargetPlatform.fuchsia: TransisiHalaman(),
         },
       ),
       snackBarTheme: SnackBarThemeData(

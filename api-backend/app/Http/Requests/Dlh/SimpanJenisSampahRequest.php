@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Dlh;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -13,7 +14,7 @@ class SimpanJenisSampahRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
@@ -27,6 +28,7 @@ class SimpanJenisSampahRequest extends FormRequest
                 Rule::unique('jenis_sampah', 'nama')->ignore($jenisSampah),
             ],
             'satuan' => ['sometimes', 'required', 'string', 'max:20'],
+            'panduan' => ['sometimes', 'nullable', 'string', 'max:500'],
             'is_aktif' => ['sometimes', 'boolean'],
         ];
     }

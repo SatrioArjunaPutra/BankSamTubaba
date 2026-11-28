@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/format.dart';
+import '../../core/foto_profil.dart';
 import '../../core/theme.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/models/bank_sampah.dart';
@@ -16,6 +17,7 @@ import '../auth/auth_controller.dart';
 import 'bs_providers.dart';
 import 'kalkulator_setoran.dart';
 import 'permintaan_setoran.dart';
+import 'struk_setoran.dart';
 
 /// Catat setoran: cari warga → Jual/Donasi → baris jenis + berat → total
 /// realtime dari harga bank → konfirmasi → simpan. Jika dibuka dari
@@ -80,7 +82,7 @@ class _CatatSetoranPageState extends ConsumerState<CatatSetoranPage> {
 
   Future<void> _kirim(PermintaanSetoran p) async {
     try {
-      final (_, saldo) = widget.olehBentor
+      final (setoran, saldo) = widget.olehBentor
           ? await ref
                 .read(bentorRepositoryProvider)
                 .catatSetoranTugas(
@@ -101,6 +103,23 @@ class _CatatSetoranPageState extends ConsumerState<CatatSetoranPage> {
       await ref.read(penyimpananSetoranProvider).hapus(p.operatorId, p.bankId);
       if (!mounted) return;
       if (!widget.olehBentor) ref.invalidate(dashboardBsProvider);
+      // Struk digital untuk warga sebelum kembali ke daftar. Indikator simpan
+      // dimatikan dulu; lembar struk menghalangi tombol di belakangnya.
+      setState(() => _menyimpan = false);
+      await tampilkanStruk(
+        context,
+        setoran: setoran,
+        saldo: saldo,
+        namaWarga: p.namaWarga,
+        namaBank: ref.read(authProvider).value?.bankSampah?.nama ?? 'Bank Sampah',
+        hpWarga: _warga?.id == p.wargaId ? _warga?.phone : null,
+      );
+      if (!mounted) return;
+      // Bentor: hasil setoran dibawa ke layar "Penjemputan selesai", tanpa pesan ganda
+      if (widget.olehBentor) {
+        context.pop(setoran);
+        return;
+      }
       tampilPesan(
         context,
         p.tipe == 'donasi'
@@ -365,7 +384,7 @@ class _FormSetoranState extends State<FormSetoran> {
     return Column(children:[
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(20,12,20,20),children:[
         Card(shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22),side:const BorderSide(color:TemaAplikasi.garis)),child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-          const CircleAvatar(radius:22,backgroundColor:TemaAplikasi.hijauLembut,child:Text('W',style:TextStyle(fontWeight:FontWeight.w800,color:TemaAplikasi.hijau))),
+          FotoProfil(nama:widget.warga?.name,url:widget.warga?.fotoUrl,ukuran:44,ikon:widget.warga==null?Icons.person_search_outlined:null),
           const SizedBox(width:12),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(widget.warga?.name??'Pilih warga',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w700)),Text(widget.warga==null?'Cari nama, nomor HP, atau email':'No. nasabah ${widget.warga!.id} · saldo ${rupiah(widget.warga!.saldo)}',style:const TextStyle(fontSize:11,color:TemaAplikasi.redup))])),
           if(!widget.wargaTerkunci) TextButton(onPressed:widget.menyimpan?null:_pilihWarga,style:TextButton.styleFrom(backgroundColor:TemaAplikasi.latar,foregroundColor:TemaAplikasi.teks,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:const BorderSide(color:TemaAplikasi.garis))),child:Text(widget.warga==null?'Pilih':'Ganti')),
@@ -388,9 +407,9 @@ class _FormSetoranState extends State<FormSetoran> {
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(h?.nama??'Jenis sampah',style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700)),const SizedBox(height:3),Text(h?.hargaPerKg==null?'Harga belum diatur':'${rupiah(h!.hargaPerKg)}/kg',style:const TextStyle(fontSize:11,color:TemaAplikasi.redup))])),
                 const SizedBox(width:5),
                 SizedBox(width:34,height:38,child:IconButton(tooltip:'Kurangi ${h?.nama}',padding:EdgeInsets.zero,style:IconButton.styleFrom(backgroundColor:TemaAplikasi.latar,side:const BorderSide(color:TemaAplikasi.garis),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),onPressed:widget.menyimpan?null:()=>_langkah(b,-.5),icon:const Icon(Icons.remove,size:18))),
-                SizedBox(width:52,child:Column(children:[
-                  TextFormField(key:ValueKey('berat-${b.kunci}'),controller:_controller(b),enabled:!widget.menyimpan,textAlign:TextAlign.center,keyboardType:const TextInputType.numberWithOptions(decimal:true),inputFormatters:[FilteringTextInputFormatter.allow(RegExp(r'^\d*[.,]?\d{0,2}'))],style:const TextStyle(fontSize:14,fontWeight:FontWeight.w800),decoration:const InputDecoration(labelText:'Berat',floatingLabelBehavior:FloatingLabelBehavior.never,filled:false,border:InputBorder.none,enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:4)),onChanged:(v){b.berat=v;widget.onUbah();}),
-                  const Text('kg',style:TextStyle(fontSize:10,color:TemaAplikasi.redup)),
+                // Angka dan satuan dalam satu baris: "2,5 kg"
+                SizedBox(width:64,child:Column(mainAxisSize:MainAxisSize.min,children:[
+                  TextFormField(key:ValueKey('berat-${b.kunci}'),controller:_controller(b),enabled:!widget.menyimpan,textAlign:TextAlign.center,keyboardType:const TextInputType.numberWithOptions(decimal:true),inputFormatters:[FilteringTextInputFormatter.allow(RegExp(r'^\d*[.,]?\d{0,2}'))],style:const TextStyle(fontSize:14,fontWeight:FontWeight.w800),decoration:const InputDecoration(labelText:'Berat',floatingLabelBehavior:FloatingLabelBehavior.never,filled:false,border:InputBorder.none,enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:4),isDense:true,suffixText:'kg',suffixStyle:TextStyle(fontSize:11,fontWeight:FontWeight.w600,color:TemaAplikasi.redup)),onChanged:(v){b.berat=v;widget.onUbah();}),
                 ])),
                 SizedBox(width:34,height:38,child:IconButton(tooltip:'Tambah ${h?.nama}',padding:EdgeInsets.zero,style:IconButton.styleFrom(backgroundColor:TemaAplikasi.hijauPekat,foregroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),onPressed:widget.menyimpan?null:()=>_langkah(b,.5),icon:const Icon(Icons.add,size:18))),
               ]),

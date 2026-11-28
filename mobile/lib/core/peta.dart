@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,7 @@ const pusatTubaba = LatLng(-4.44, 105.13);
 /// Alasan GPS tidak menghasilkan lokasi, dengan pesan untuk pengguna.
 enum MasalahLokasi {
   gpsMati('GPS di HP mati. Nyalakan Lokasi (GPS), lalu coba lagi.'),
-  izinDitolak('Izin lokasi ditolak. Izinkan akses lokasi agar posisi Anda bisa dipakai.'),
+  izinDitolak('Izin lokasi ditolak. Izinkan akses lokasi agar posisimu bisa dipakai.'),
   izinDiblokir('Akses lokasi diblokir untuk aplikasi ini. Izinkan Lokasi di Pengaturan aplikasi.'),
   tidakDitemukan('Lokasi belum ditemukan. Coba lagi di tempat terbuka.');
 
@@ -55,6 +56,34 @@ class HasilLokasi {
   final LatLng? titik;
   final MasalahLokasi? masalah;
 }
+
+/// Aliran posisi GPS saat bergerak (bentor berbagi lokasi). Di test diganti posisi palsu.
+final aliranPosisiProvider = Provider<Stream<LatLng> Function()>(
+  (ref) => () => Geolocator.getPositionStream(locationSettings: _pengaturanAliran()).map((p) => LatLng(p.latitude, p.longitude)),
+);
+
+/// Di Android aliran berjalan sebagai layanan latar dengan notifikasi tetap, seperti
+/// aplikasi driver: lokasi tetap terkirim saat bentor membuka Google Maps.
+LocationSettings _pengaturanAliran() {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return AndroidSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 25,
+      intervalDuration: const Duration(seconds: 10),
+      foregroundNotificationConfig: const ForegroundNotificationConfig(
+        notificationTitle: 'Bank Sampah Tubaba',
+        notificationText: 'Lokasimu dibagikan ke bank sampah selama kamu online.',
+        notificationChannelName: 'Berbagi lokasi bentor',
+        enableWakeLock: true,
+        setOngoing: true,
+      ),
+    );
+  }
+  return const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 25);
+}
+
+/// Pemeriksaan izin dan posisi awal; di test diganti posisi palsu.
+final lokasiSaatIniProvider = Provider<Future<HasilLokasi> Function()>((ref) => lokasiSaatIni);
 
 /// Lokasi GPS saat ini (meminta izin bila belum).
 Future<HasilLokasi> lokasiSaatIni() async {
@@ -133,6 +162,7 @@ class PetaOsm extends StatelessWidget {
     this.penanda = const [],
     this.titik = const [],
     this.poligon = const [],
+    this.garis = const [],
     this.batas = const [],
     this.paddingBatas = const EdgeInsets.all(48),
     this.onTap,
@@ -147,6 +177,9 @@ class PetaOsm extends StatelessWidget {
   final List<Marker> penanda;
   final List<TitikPeta> titik;
   final List<Polygon> poligon;
+
+  /// Garis di atas peta, mis. rute dari bentor ke rumah warga.
+  final List<Polyline> garis;
   final List<LatLng> batas;
   final EdgeInsets paddingBatas;
   final void Function(LatLng titik)? onTap;
@@ -188,6 +221,7 @@ class PetaOsm extends StatelessWidget {
           userAgentPackageName: 'id.tubaba.bank_sampah_tubaba',
         ),
         if (poligon.isNotEmpty) PolygonLayer(polygons: poligon),
+        if (garis.isNotEmpty) PolylineLayer(polylines: garis),
         if (titik.isNotEmpty) LapisanTitik(titik: titik),
         if (penanda.isNotEmpty) MarkerLayer(markers: penanda),
         if (kontrolZoom) const _KontrolZoom(),
@@ -510,7 +544,7 @@ class PemilihTitikRumah extends StatelessWidget {
 
   Future<void> _pilih(BuildContext context) async {
     final hasil = await Navigator.of(context).push<LatLng>(
-      MaterialPageRoute(builder: (_) => PilihLokasiPage(awal: titik, judul: 'Titik rumah Anda')),
+      MaterialPageRoute(builder: (_) => PilihLokasiPage(awal: titik, judul: 'Titik rumahmu')),
     );
     if (hasil != null) onBerubah(hasil);
   }

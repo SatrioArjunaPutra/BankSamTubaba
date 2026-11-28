@@ -1,23 +1,49 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/daftar_berhalaman.dart';
+import '../../core/foto_profil.dart';
 import '../../core/format.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/models/operasional.dart';
 import '../../core/models/transaksi.dart';
+import '../../core/profil_ui.dart';
 import '../../core/repositories.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../akun/akun_pages.dart';
 import '../auth/auth_controller.dart';
-import '../warga/warga_shell.dart' show KartuSetoran;
+import '../jemput/penilaian_jemput.dart';
+import '../pemberitahuan/pemberitahuan_pages.dart';
 import 'bs_providers.dart';
 import 'nasabah_tab.dart';
-import 'reset_password.dart';
-import '../pemberitahuan/pemberitahuan_pages.dart';
+import 'operasi_jemput.dart';
 
-/// Kerangka operator bank sampah: Beranda, Setoran, Jemput, Bentor, Lainnya.
+export 'operasi_jemput.dart' show FormJadwalJemput, KinerjaBentorPage, PetaArmadaPage;
+
+/// Indeks tab kerangka pengelola.
+abstract final class TabBs {
+  static const beranda = 0;
+  static const jemput = 1;
+  static const nasabah = 2;
+  static const kelola = 3;
+}
+
+/// Segarkan semua ringkasan yang terdampak perubahan penjemputan atau setoran.
+void _segarkanRingkasan(WidgetRef ref) {
+  ref.invalidate(dashboardBsProvider);
+  ref.invalidate(permintaanBaruBsProvider);
+  ref.invalidate(jumlahJemputBsProvider);
+}
+
+/// Kerangka pengelola bank sampah bergaya aplikasi mitra usaha:
+/// Beranda (pusat kerja), Jemput (dispatcher), Catat setoran, Nasabah, Kelola.
 class BsShell extends ConsumerStatefulWidget {
   const BsShell({super.key});
 
@@ -25,178 +51,176 @@ class BsShell extends ConsumerStatefulWidget {
   ConsumerState<BsShell> createState() => _BsShellState();
 }
 
-class _BsShellState extends ConsumerState<BsShell> {
-  int _tab = 0;
-  final _setoran = GlobalKey<DaftarBerhalamanState<Setoran>>();
+class _BsShellState extends ConsumerState<BsShell> with WidgetsBindingObserver {
+  int _tab = TabBs.beranda;
 
-  Future<void> _catatSetoran([Penjemputan? dariJemput]) async {
-    final ok = await context.push<bool>('/bs/setoran/baru', extra: dariJemput);
-    if (ok == true) {
-      _setoran.currentState?.segarkan();
-      ref.invalidate(dashboardBsProvider);
-    }
-  }
+  /// Pemeriksaan berkala seperti aplikasi mitra: permintaan baru langsung terlihat
+  /// tanpa menarik layar (polling, bukan push).
+  static const _interval = Duration(seconds: 20);
+  Timer? _timer;
+  bool _foreground = true;
+  Set<int>? _dikenal;
 
-  Future<void> _batalkanSetoran(Setoran s, VoidCallback segarkan) async {
-    final alasan = await showDialog<String>(
-      context: context,
-      builder: (_) => _DialogBatalSetoran(setoran: s),
-    );
-    if (alasan == null || !mounted) return;
-    final ok = await jalankan(
-      context,
-      () => ref.read(bankSampahRepositoryProvider).batalkanSetoran(s.id, alasan),
-      sukses: 'Setoran dibatalkan. Catat ulang setoran yang benar bila perlu.',
-    );
-    if (!ok) return;
-    segarkan();
-    ref.invalidate(dashboardBsProvider);
+  /// Dipicu tiap pemeriksaan agar daftar di tab Jemput ikut diperbarui diam-diam.
+  final _pemicuJemput = ValueNotifier<int>(0);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _aturTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _periksa());
   }
 
   @override
-  Widget build(BuildContext context) {
-    final bank = ref.watch(authProvider).value?.bankSampah;
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _pemicuJemput.dispose();
+    super.dispose();
+  }
 
-    return Scaffold(
-      extendBody: true,
-      appBar: HeaderPeran(
-        judul: bank?.nama ?? 'Bank Sampah',
-        subjudul: 'Pengelola · Tubaba',
-        ikon: Icons.storefront_outlined,
-        aksi: LoncengPemberitahuan(
-          gaya: gayaTombolKepala,
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _periksa();
+    _aturTimer();
+  }
+
+  void _aturTimer() {
+    _timer?.cancel();
+    _timer = _foreground ? Timer.periodic(_interval, (_) => _periksa()) : null;
+  }
+
+  Future<void> _periksa() async {
+    try {
+      final hasil = (await ref.read(bankSampahRepositoryProvider).penjemputan('diajukan')).items;
+      if (!mounted) return;
+      final dikenal = _dikenal;
+      _dikenal = {...?dikenal, ...hasil.map((p) => p.id)};
+      if (dikenal != null) {
+        _segarkanRingkasan(ref);
+        _pemicuJemput.value++;
+        final masuk = hasil.where((p) => !dikenal.contains(p.id)).toList();
+        if (masuk.isNotEmpty) await _beritahu(masuk);
+      }
+    } catch (_) {
+      // Jaringan putus: dicoba lagi di putaran berikutnya
+    }
+  }
+
+  /// Permintaan baru masuk: getar, lalu layar penuh seperti pesanan masuk. Bila
+  /// pengelola sedang di halaman lain, cukup getar; angka di tab Jemput ikut naik.
+  Future<void> _beritahu(List<Penjemputan> masuk) async {
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+    final tugaskan = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PermintaanMasukPage(permintaan: masuk.first, jumlah: masuk.length),
+      ),
+    );
+    if (tugaskan == true && mounted && await tugaskanJemput(context, ref, masuk.first)) {
+      _pemicuJemput.value++;
+    }
+  }
+
+  Future<void> _catatSetoran([Penjemputan? dariJemput]) async {
+    final ok = await context.push<bool>('/bs/setoran/baru', extra: dariJemput);
+    if (ok == true) _segarkanRingkasan(ref);
+  }
+
+  void _keTab(int i) => setState(() => _tab = i);
+
+  /// Lonceng pemberitahuan; pemberitahuan yang diketuk membuka tab atau halaman terkait.
+  Widget _lonceng() => Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        child: LoncengPemberitahuan(
           onBuka: (p) {
             if (p.tujuan.containsKey('penarikan')) {
               context.push('/bs/penarikan');
             } else if (p.tujuan.containsKey('setoran')) {
-              setState(() => _tab = 1);
-              _setoran.currentState?.segarkan();
+              context.push('/bs/setoran');
             } else if (p.tujuan.containsKey('penjemputan')) {
-              setState(() => _tab = 2);
+              _segarkanRingkasan(ref);
+              _keTab(TabBs.jemput);
             }
           },
         ),
-      ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final jemputBaru = ref.watch(dashboardBsProvider).value?.jemputDiajukan ?? 0;
+    return Scaffold(
+      extendBody: true,
       body: PindahTab(
         indeks: _tab,
         child: IndexedStack(
-        index: _tab,
-        children: [
-          BerandaBs(
-            keTab: (i) => setState(() => _tab = i),
-            catat: _catatSetoran,
-          ),
-          DaftarBerhalaman<Setoran>(
-            key: _setoran,
-            muat: (hal) =>
-                ref.read(bankSampahRepositoryProvider).setoran(halaman: hal),
-            kosong: 'Belum ada setoran.',
-            adaFab: true,
-            pemisah: 0,
-            itemBuilder: (_, s, segarkan) => KartuSetoran(
-              setoran: s,
-              tampilkanWarga: true,
-              onBatalkan: () => _batalkanSetoran(s, segarkan),
-            ),
-          ),
-          _JemputTab(catat: _catatSetoran),
-          const _BentorTab(),
-          _Lainnya(
-            onSetoran: () => setState(() => _tab = 1),
-            onBentor: () => setState(() => _tab = 3),
-          ),
-          const NasabahTab(),
-        ],
-      ),
+          index: _tab,
+          children: [
+            BerandaBs(keTab: _keTab, catat: _catatSetoran, lonceng: _lonceng()),
+            _JemputTab(catat: _catatSetoran, pemicu: _pemicuJemput),
+            const NasabahTab(),
+            const _KelolaBs(),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigasiPill(
         index: switch (_tab) {
-          2 => 1,
-          5 => 3,
-          4 => 4,
+          TabBs.jemput => 1,
+          TabBs.nasabah => 3,
+          TabBs.kelola => 4,
           _ => 0,
         },
         aksiTengah: 2,
         labelTengah: 'Catat',
+        angka: {1: jemputBaru},
+        satuanAngka: const {1: 'baru'},
         onPilih: (i) {
           if (i == 2) {
             _catatSetoran();
-          } else {
-            setState(() => _tab = [0, 2, 0, 5, 4][i]);
+            return;
           }
+          final tujuan = [TabBs.beranda, TabBs.jemput, TabBs.beranda, TabBs.nasabah, TabBs.kelola][i];
+          if (tujuan == TabBs.jemput) ref.invalidate(jumlahJemputBsProvider);
+          _keTab(tujuan);
         },
         tujuan: const [
           (ikon: Icons.home_outlined, label: 'Beranda'),
           (ikon: Icons.local_shipping_outlined, label: 'Jemput'),
           (ikon: Icons.add, label: 'Catat setoran'),
           (ikon: Icons.people_outline, label: 'Nasabah'),
-          (ikon: Icons.person_outline, label: 'Profil'),
+          (ikon: Icons.grid_view_rounded, label: 'Kelola'),
         ],
       ),
     );
   }
 }
 
-/// Ringkasan hari ini & bulan ini. Tombol Catat Setoran ada di FAB kerangka.
+/// Beranda pengelola sebagai pusat kerja: angka hari ini, hal yang perlu ditindak,
+/// permintaan jemput terbaru, ringkasan bulan ini, dan akses cepat.
 class BerandaBs extends ConsumerWidget {
-  const BerandaBs({super.key, required this.keTab, this.catat});
+  const BerandaBs({super.key, required this.keTab, this.catat, this.lonceng});
 
   final ValueChanged<int> keTab;
-  final VoidCallback? catat;
+  final Future<void> Function([Penjemputan?])? catat;
+
+  /// Lonceng pemberitahuan di kanan atas header.
+  final Widget? lonceng;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dash = ref.watch(dashboardBsProvider);
-    final permintaan = ref.watch(permintaanBaruBsProvider);
-
-    Widget kotak(
-      String label,
-      String nilai,
-      IconData ikon, {
-      VoidCallback? onTap,
-      Color? warna,
-    }) => Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: (warna ?? TemaAplikasi.hijau).withValues(alpha: .08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(ikon, color: warna ?? TemaAplikasi.hijau, size: 22),
-              ),
-              const SizedBox(height: 8),
-              // Angka panjang mengecil agar tetap satu baris; label boleh turun baris
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  nilai,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              Text(label, style: const TextStyle(fontSize: 12)),
-            ],
-          ),
-        ),
-      ),
-    );
+    final permintaan = ref.watch(permintaanBaruBsProvider).value ?? const <Penjemputan>[];
+    final user = ref.watch(authProvider).value;
 
     return RefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(dashboardBsProvider);
+        _segarkanRingkasan(ref);
         await ref.read(dashboardBsProvider.future);
       },
       child: TampilanAsync(
@@ -204,258 +228,383 @@ class BerandaBs extends ConsumerWidget {
         onUlang: () => ref.invalidate(dashboardBsProvider),
         data: (d) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: paddingAman(
-            context,
-            dasar: const EdgeInsets.all(20),
-            adaFab: true,
-          ),
+          padding: paddingAman(context, dasar: const EdgeInsets.only(bottom: 20), adaFab: true),
           children: [
-            KartuHero(
+            KepalaProfil(
+              logo: true,
+              fotoUrl: user?.bankSampah?.fotoUrl,
+              nama: user?.bankSampah?.nama ?? 'Bank Sampah',
+              keterangan: user?.name ?? 'Pengelola',
+              label: ['Pengelola', ?user?.bankSampah?.kode],
+              aksi: lonceng,
+              kartu: _RingkasHariIni(hariIni: d.hariIni),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Sampah masuk hari ini',
-                    style: TextStyle(
-                      color: Color(0xFFD5EBDC),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  const JudulBagian('Perlu tindakan'),
+                  const SizedBox(height: 8),
+                  MunculBertahap(child: _PerluTindakan(dashboard: d, permintaan: permintaan, keTab: keTab)),
+                  if (permintaan.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    JudulBagian('Permintaan jemput', aksi: 'Lihat semua', onTap: () => keTab(TabBs.jemput)),
+                    const SizedBox(height: 8),
+                    for (final (i, p) in permintaan.take(3).indexed)
+                      MunculBertahap(urutan: i + 1, child: _KartuPermintaan(penjemputan: p)),
+                  ],
+                  const SizedBox(height: 22),
+                  const JudulBagian('Bulan ini'),
+                  const SizedBox(height: 8),
+                  MunculBertahap(urutan: 2, child: _KartuBulanIni(dashboard: d)),
+                  const SizedBox(height: 22),
+                  const JudulBagian('Akses cepat'),
                   const SizedBox(height: 10),
-                  AngkaNaik(
-                    nilai: d.hariIni.totalKg,
-                    format: kg,
-                    style: const TextStyle(
-                      fontSize: 34,
-                      letterSpacing: -1,
-                      fontWeight: FontWeight.w800,
+                  // Kisi 3 kolom dari baris biasa (bukan GridView) agar beranda tetap satu area gulir
+                  const MunculBertahap(
+                    urutan: 3,
+                    child: Column(
+                      children: [
+                        _BarisAkses([
+                          _AksesCepat(ikon: Icons.radar_rounded, label: 'Peta armada', rute: '/bs/armada', warna: TemaAplikasi.hijau),
+                          _AksesCepat(ikon: Icons.leaderboard_rounded, label: 'Kinerja', rute: '/bs/kinerja-bentor', warna: Color(0xFF0E7490)),
+                          _AksesCepat(ikon: Icons.receipt_long_rounded, label: 'Riwayat', rute: '/bs/setoran', warna: Color(0xFF7C3AED)),
+                        ]),
+                        SizedBox(height: 10),
+                        _BarisAkses([
+                          _AksesCepat(ikon: Icons.sell_rounded, label: 'Harga', rute: '/bs/harga', warna: TemaAplikasi.kuningTua),
+                          _AksesCepat(ikon: Icons.warehouse_rounded, label: 'Stok', rute: '/bs/stok', warna: Color(0xFFEA580C)),
+                          _AksesCepat(ikon: Icons.summarize_rounded, label: 'Laporan', rute: '/bs/laporan', warna: TemaAplikasi.hijauPekat),
+                        ]),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      KotakAngkaHero('Setoran', angka(d.hariIni.jumlah)),
-                      const SizedBox(width: 8),
-                      KotakAngkaHero('Donasi', kg(d.hariIni.kgDonasi)),
-                      const SizedBox(width: 8),
-                      KotakAngkaHero('Nilai', rupiah(d.hariIni.totalNilai)),
-                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            IntrinsicHeight(
-              child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AksiCepat(
-                  ikon: Icons.sell_outlined,
-                  label: 'Atur harga',
-                  onTap: () => context.push('/bs/harga'),
-                  utama: true,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Isi kartu di header beranda pengelola: berat sampah hari ini dan rinciannya.
+class _RingkasHariIni extends StatelessWidget {
+  const _RingkasHariIni({required this.hariIni});
+
+  final RingkasSetoran hariIni;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Sampah masuk hari ini',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TemaAplikasi.redup),
+                    ),
+                    AngkaNaik(
+                      nilai: hariIni.totalKg,
+                      format: kg,
+                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.5, color: TemaAplikasi.hijauPekat),
+                    ),
+                  ],
                 ),
-                AksiCepat(
-                  ikon: Icons.two_wheeler_outlined,
-                  label: 'Bentor',
-                  onTap: () => keTab(3),
+              ),
+              // Lencana bergradasi: penanda visual angka utama, bukan kotak polos
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [TemaAplikasi.hijauSedang, TemaAplikasi.hijauPekat],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [BoxShadow(color: TemaAplikasi.hijau.withValues(alpha: .35), blurRadius: 14, offset: const Offset(0, 6))],
                 ),
-                AksiCepat(
-                  ikon: Icons.account_balance_wallet_outlined,
-                  label: 'Penarikan',
-                  warna: const Color(0xFFB45309),
-                  latar: const Color(0xFFFEF3C7),
-                  onTap: () => context.push('/bs/penarikan'),
-                ),
-                AksiCepat(
-                  ikon: Icons.factory_outlined,
-                  label: 'Pengepul',
-                  onTap: () => context.push('/bs/pengepul'),
-                ),
-              ],
+                child: const Icon(Icons.recycling_rounded, color: TemaAplikasi.limau, size: 28),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(child: _StatMini(ikon: Icons.receipt_long_rounded, warna: TemaAplikasi.hijau, label: 'Setoran', nilai: angka(hariIni.jumlah))),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatMini(ikon: Icons.volunteer_activism_rounded, warna: const Color(0xFFEA580C), label: 'Donasi', nilai: kg(hariIni.kgDonasi)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: _StatMini(ikon: Icons.payments_rounded, warna: TemaAplikasi.kuningTua, label: 'Nilai', nilai: rupiah(hariIni.totalNilai)),
+              ),
+            ],
+          ),
+        ],
+      );
+}
+
+/// Angka kecil berlatar warna lembut dengan ikon, untuk ringkasan di kartu.
+class _StatMini extends StatelessWidget {
+  const _StatMini({required this.ikon, required this.warna, required this.label, required this.nilai});
+
+  final IconData ikon;
+  final Color warna;
+  final String label;
+  final String nilai;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
+        decoration: BoxDecoration(color: warna.withValues(alpha: .08), borderRadius: BorderRadius.circular(14)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(ikon, size: 18, color: warna),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(nilai, maxLines: 1, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            ),
+            Text(label, style: const TextStyle(fontSize: 11.5, color: TemaAplikasi.redup)),
+          ],
+        ),
+      );
+}
+
+/// Antrean kerja: permintaan jemput dan penarikan yang menunggu. Kosong berarti semua beres.
+class _PerluTindakan extends ConsumerWidget {
+  const _PerluTindakan({required this.dashboard, required this.permintaan, required this.keTab});
+
+  final DashboardBank dashboard;
+  final List<Penjemputan> permintaan;
+  final ValueChanged<int> keTab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = dashboard;
+    final kendala = permintaan.where((p) => p.kendala != null).length;
+    final butir = [
+      if (d.jemputDiajukan > 0)
+        _ButirTindakan(
+          ikon: Icons.local_shipping_outlined,
+          judul: '${angka(d.jemputDiajukan)} permintaan jemput',
+          keterangan: kendala > 0
+              ? '${angka(kendala)} gagal dijemput, perlu dijadwalkan ulang'
+              : 'Tugaskan bentor untuk menjemput',
+          mendesak: kendala > 0,
+          onTap: () => keTab(TabBs.jemput),
+        ),
+      if (d.penarikanDiajukan > 0)
+        _ButirTindakan(
+          ikon: Icons.account_balance_wallet_outlined,
+          judul: 'Penarikan menunggu',
+          keterangan: '${angka(d.penarikanDiajukan)} permintaan · ${rupiah(d.totalPenarikanDiajukan)}',
+          onTap: () async {
+            await context.push('/bs/penarikan');
+            ref.invalidate(dashboardBsProvider);
+          },
+        ),
+    ];
+    if (butir.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: TemaAplikasi.hijauLembut,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: TemaAplikasi.garisHijau),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.task_alt_rounded, color: TemaAplikasi.hijau),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Semua beres', style: TextStyle(fontWeight: FontWeight.w800, color: TemaAplikasi.hijauPekat)),
+                  Text(
+                    'Tidak ada permintaan jemput atau penarikan yang menunggu.',
+                    style: TextStyle(fontSize: 12.5, color: TemaAplikasi.redup),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 14),
-            KartuAjakan(
-              ikon: Icons.map_outlined,
-              warna: TemaAplikasi.hijau,
-              latar: TemaAplikasi.hijauLembut,
-              judul: 'Peta wilayah',
-              keterangan: 'Lokasi bank sampah dan titik jemput warga.',
-              onTap: () => context.push('/bs/peta'),
-            ),
-            const SizedBox(height: 16),
-            JudulBagian(
-              'Permintaan jemput',
-              aksi: 'Lihat semua',
-              onTap: () => keTab(2),
-            ),
+          ],
+        ),
+      );
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < butir.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 68),
+            butir[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
 
-            if (permintaan.isLoading)
-              const LinearProgressIndicator(minHeight: 2)
-            else if (permintaan.hasError)
-              Card(
-                child: ListTile(
-                  title: const Text('Permintaan belum dapat dimuat'),
-                  trailing: IconButton(
-                    onPressed: () => ref.invalidate(permintaanBaruBsProvider),
-                    icon: const Icon(Icons.refresh),
+class _ButirTindakan extends StatelessWidget {
+  const _ButirTindakan({
+    required this.ikon,
+    required this.judul,
+    required this.keterangan,
+    required this.onTap,
+    this.mendesak = false,
+  });
+
+  final IconData ikon;
+  final String judul;
+  final String keterangan;
+  final VoidCallback onTap;
+  final bool mendesak;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: mendesak ? const Color(0xFFFEF3C7) : TemaAplikasi.hijauLembut,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(ikon, color: mendesak ? TemaAplikasi.kuningTua : TemaAplikasi.hijau),
+        ),
+        title: Text(judul, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+        subtitle: Text(
+          keterangan,
+          style: TextStyle(fontSize: 12.5, color: mendesak ? TemaAplikasi.kuningTua : TemaAplikasi.redup),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      );
+}
+
+/// Permintaan jemput ringkas di beranda dengan tombol tugaskan langsung.
+class _KartuPermintaan extends ConsumerWidget {
+  const _KartuPermintaan({required this.penjemputan});
+
+  final Penjemputan penjemputan;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = penjemputan;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Row(
+          children: [
+            FotoProfil(nama: p.warga?.name, url: p.warga?.fotoUrl),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p.warga?.name ?? 'Warga', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  Text(
+                    [p.alamat, if (p.perkiraanKg != null) '±${kg(p.perkiraanKg)}'].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: TemaAplikasi.redup),
                   ),
-                ),
-              )
-            else if ((permintaan.value ?? []).isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.local_shipping_outlined,
-                        color: TemaAplikasi.redup,
-                      ),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Belum ada permintaan jemput baru.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: TemaAplikasi.redup,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              for (final p in permintaan.value!)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                backgroundColor: TemaAplikasi.hijauLembut,
-                                child: Text(
-                                  p.warga?.name.substring(0, 1) ?? 'W',
-                                  style: const TextStyle(
-                                    color: TemaAplikasi.hijau,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      p.warga?.name ?? 'Warga',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Text(
-                                      p.alamat,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: TemaAplikasi.redup,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 22),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  p.perkiraanKg == null
-                                      ? 'Menunggu penugasan'
-                                      : 'Perkiraan ${kg(p.perkiraanKg)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: TemaAplikasi.redup,
-                                  ),
-                                ),
-                              ),
-                              FilledButton(
-                                onPressed: () async {
-                                  final ok = await tampilkanSheet<bool>(
-                                    context,
-                                    (_) => _FormJadwal(penjemputan: p),
-                                  );
-                                  if (ok == true) {
-                                    ref.invalidate(permintaanBaruBsProvider);
-                                    ref.invalidate(dashboardBsProvider);
-                                  }
-                                },
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size(0, 40),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                child: const Text('Tugaskan'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                  if (p.kendala != null)
+                    const Text(
+                      'Gagal dijemput sebelumnya',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TemaAplikasi.kuningTua),
                     ),
-                  ),
-                ),
-            const SizedBox(height: 24),
-            const JudulBagian('Bulan ini'),
-            const SizedBox(height: 8),
-            _Kisi2(
+                  if (p.createdAt != null) ...[
+                    const SizedBox(height: 6),
+                    ChipTunggu(sejak: p.createdAt!, label: 'Menunggu'),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () async {
+                if (await tugaskanJemput(context, ref, p)) _segarkanRingkasan(ref);
+              },
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14)),
+              child: const Text('Tugaskan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Ringkasan bulan ini dalam satu kartu: berat, nilai, donasi, setoran, dan nasabah.
+class _KartuBulanIni extends StatelessWidget {
+  const _KartuBulanIni({required this.dashboard});
+
+  final DashboardBank dashboard;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = dashboard.bulanIni;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                kotak(
-                  'Berat terkumpul',
-                  kg(d.bulanIni.totalKg),
-                  Icons.recycling,
+                Expanded(child: _StatMini(ikon: Icons.scale_rounded, warna: TemaAplikasi.hijau, label: 'Berat terkumpul', nilai: kg(b.totalKg))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StatMini(ikon: Icons.payments_rounded, warna: TemaAplikasi.kuningTua, label: 'Nilai setoran', nilai: rupiah(b.totalNilai)),
                 ),
-                kotak(
-                  'Nilai setoran',
-                  rupiah(d.bulanIni.totalNilai),
-                  Icons.payments_outlined,
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _StatMini(ikon: Icons.volunteer_activism_rounded, warna: const Color(0xFFEA580C), label: 'Donasi', nilai: kg(b.kgDonasi)),
                 ),
-                kotak(
-                  'Jemput baru',
-                  angka(d.jemputDiajukan),
-                  Icons.notifications_active_outlined,
-                  warna: d.jemputDiajukan > 0 ? TemaAplikasi.kuningTua : null,
-                  onTap: () => keTab(2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StatMini(ikon: Icons.receipt_long_rounded, warna: const Color(0xFF7C3AED), label: 'Jumlah setoran', nilai: angka(b.jumlah)),
                 ),
-                kotak(
-                  'Jemput berjalan',
-                  angka(d.jemputBerjalan),
-                  Icons.local_shipping_outlined,
-                  onTap: () => keTab(2),
-                ),
-                kotak(
-                  'Penarikan menunggu',
-                  '${d.penarikanDiajukan} · ${rupiah(d.totalPenarikanDiajukan)}',
-                  Icons.account_balance_wallet_outlined,
-                  warna: d.penarikanDiajukan > 0
-                      ? TemaAplikasi.kuningTua
-                      : null,
-                  onTap: () => context.push('/bs/penarikan'),
-                ),
-                kotak(
-                  '${angka(d.jumlahNasabah)} nasabah',
-                  rupiah(d.totalSaldoNasabah),
-                  Icons.people_outline,
+              ],
+            ),
+            const Divider(height: 22),
+            Row(
+              children: [
+                const Icon(Icons.people_outline, size: 18, color: TemaAplikasi.hijau),
+                const SizedBox(width: 8),
+                Text('${angka(dashboard.jumlahNasabah)} nasabah', style: const TextStyle(fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    'Saldo ${rupiah(dashboard.totalSaldoNasabah)}',
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, color: TemaAplikasi.redup),
+                  ),
                 ),
               ],
             ),
@@ -466,45 +615,95 @@ class BerandaBs extends ConsumerWidget {
   }
 }
 
-/// Kisi dua kolom yang tinggi tiap barisnya mengikuti isi kartu tertinggi.
-/// Pengganti GridView dengan rasio tetap, yang terpotong saat huruf sistem
-/// diperbesar atau layar sempit.
-class _Kisi2 extends StatelessWidget {
-  const _Kisi2({required this.children});
+/// Satu baris tiga ubin akses cepat dengan tinggi sama.
+class _BarisAkses extends StatelessWidget {
+  const _BarisAkses(this.ubin);
 
-  final List<Widget> children;
+  final List<Widget> ubin;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var i = 0; i < children.length; i += 2)
-          Padding(
-            padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: children[i]),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: i + 1 < children.length
-                        ? children[i + 1]
-                        : const SizedBox.shrink(),
+  Widget build(BuildContext context) => Row(
+        children: [
+          for (var i = 0; i < ubin.length; i++) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(child: SizedBox(height: 96, child: ubin[i])),
+          ],
+        ],
+      );
+}
+
+/// Ubin akses cepat berwarna: ikon dalam lencana bergradasi lembut, mengecil saat ditekan.
+class _AksesCepat extends StatelessWidget {
+  const _AksesCepat({required this.ikon, required this.label, required this.rute, required this.warna});
+
+  final IconData ikon;
+  final String label;
+  final String rute;
+  final Color warna;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: TekanSkala(
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => context.push(rute),
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: TemaAplikasi.garis),
+                  gradient: LinearGradient(
+                    colors: [Colors.white, warna.withValues(alpha: .06)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
                   ),
-                ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [warna.withValues(alpha: .18), warna.withValues(alpha: .08)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(ikon, color: warna, size: 23),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-      ],
-    );
-  }
+        ),
+      );
 }
 
-class _JemputTab extends StatelessWidget {
-  const _JemputTab({required this.catat});
+/// Tab Jemput bergaya dispatcher: status armada, tab berangka, dan kartu penjemputan.
+class _JemputTab extends ConsumerWidget {
+  const _JemputTab({required this.catat, required this.pemicu});
 
   final Future<void> Function([Penjemputan?]) catat;
+
+  /// Pemeriksaan berkala dari kerangka: daftar dimuat ulang diam-diam.
+  final Listenable pemicu;
 
   static const _tab = [
     ('Baru', 'diajukan'),
@@ -514,631 +713,694 @@ class _JemputTab extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jumlah = ref.watch(jumlahJemputBsProvider).value ?? const <String, int>{};
     return DefaultTabController(
       length: _tab.length,
       child: Column(
         children: [
-          TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [for (final t in _tab) Tab(text: t.$1)],
+          KepalaKain(
+            judul: 'Penjemputan',
+            keterangan: ref.watch(authProvider).value?.bankSampah?.nama,
+            lengkung: false,
+            bawah: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _StatusArmada(),
+                const SizedBox(height: 4),
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  dividerColor: Colors.transparent,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.white70,
+                  indicatorColor: TemaAplikasi.limau,
+                  indicatorWeight: 3,
+                  labelPadding: const EdgeInsets.only(right: 18),
+                  tabs: [
+                    for (final t in _tab)
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(t.$1),
+                            if ((jumlah[t.$2] ?? 0) > 0) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                                decoration: BoxDecoration(color: TemaAplikasi.limau, borderRadius: BorderRadius.circular(99)),
+                                child: Text(
+                                  angka(jumlah[t.$2]!),
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: TemaAplikasi.hijauPekat),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: TabBarView(
               children: [
-                for (final t in _tab)
-                  _DaftarJemputBs(status: t.$2, catat: catat),
+                for (final t in _tab) _DaftarJemputBs(status: t.$2, catat: catat, pemicu: pemicu),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Ringkasan armada di kepala tab Jemput: berapa bentor siaga, bertugas, dan istirahat.
+class _StatusArmada extends ConsumerWidget {
+  const _StatusArmada();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final armada = ref.watch(armadaBsProvider).value?.$1;
+    int jumlah(String s) => armada?.where((a) => a.driverAktif && a.status == s).length ?? 0;
+    Widget titik(String label, int n, Color warna) => Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+              Text('${angka(n)} $label', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        );
+    return Row(
+      children: [
+        const Icon(Icons.two_wheeler, size: 18, color: TemaAplikasi.limau),
+        const SizedBox(width: 8),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                titik('siaga', jumlah('siaga'), TemaAplikasi.limau),
+                titik('bertugas', jumlah('bertugas'), const Color(0xFFFCD34D)),
+                titik('istirahat', jumlah('nonaktif'), Colors.white54),
+              ],
+            ),
+          ),
+        ),
+        // Dasbor dispatcher: posisi bentor dan permintaan di satu peta
+        IconButton(
+          tooltip: 'Peta armada',
+          onPressed: () => context.push('/bs/armada'),
+          icon: const Icon(Icons.radar_rounded, color: TemaAplikasi.limau),
+        ),
+        TextButton(
+          onPressed: () async {
+            await context.push('/bs/bentor');
+            ref.invalidate(armadaBsProvider);
+          },
+          style: TextButton.styleFrom(foregroundColor: TemaAplikasi.limau, minimumSize: const Size(0, 36)),
+          child: const Text('Kelola'),
+        ),
+      ],
     );
   }
 }
 
 class _DaftarJemputBs extends ConsumerWidget {
-  const _DaftarJemputBs({required this.status, required this.catat});
+  const _DaftarJemputBs({required this.status, required this.catat, required this.pemicu});
 
   final String status;
   final Future<void> Function([Penjemputan?]) catat;
+  final Listenable pemicu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final titikBank = ref.watch(titikBankBsProvider).value;
     return DaftarBerhalaman<Penjemputan>(
-      muat: (hal) => ref
-          .read(bankSampahRepositoryProvider)
-          .penjemputan(status, halaman: hal),
-      kosong: 'Tidak ada penjemputan.',
-      itemBuilder: (context, p, segarkan) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      p.warga?.name ?? '-',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  LabelStatus(
-                    labelStatusJemput[p.status] ?? p.status,
-                    warna: warnaStatus(p.status),
-                  ),
-                ],
-              ),
-              Text(p.alamat),
-              Text(
-                '${p.warga?.phone ?? ''} · diajukan ${tanggalJam(p.createdAt)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-              if (p.perkiraanKg != null) Text('Perkiraan ${kg(p.perkiraanKg)}'),
-              if (p.catatan != null) Text('Catatan: ${p.catatan}'),
-              if (p.jadwalAt != null)
-                Text(
-                  'Jadwal ${tanggalJam(p.jadwalAt)} · ${p.driver?.name ?? ''} (${p.platNomor ?? ''})',
-                ),
-              if (p.fotoUrl != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      p.fotoUrl!,
-                      height: 120,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              if (p.status == 'diajukan')
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () async {
-                        final alasan = await _mintaAlasan(context);
-                        if (alasan == null || !context.mounted) return;
-                        final ok = await jalankan(
-                          context,
-                          () => ref
-                              .read(bankSampahRepositoryProvider)
-                              .tolakJemput(p.id, alasan),
-                          sukses: 'Penjemputan ditolak.',
-                        );
-                        if (ok) segarkan();
-                      },
-                      child: const Text('Tolak'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                      ),
-                      onPressed: () async {
-                        final ok = await tampilkanSheet<bool>(
-                          context,
-                          (_) => _FormJadwal(penjemputan: p),
-                        );
-                        if (ok == true) segarkan();
-                      },
-                      child: const Text('Jadwalkan'),
-                    ),
-                  ],
-                ),
-              if (p.status == 'diambil')
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                    ),
-                    onPressed: () async {
-                      await catat(p);
-                      segarkan();
-                    },
-                    icon: const Icon(Icons.scale),
-                    label: const Text('Catat Setoran'),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<String?> _mintaAlasan(BuildContext context) {
-    final teks = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (c) => DialogAplikasi(
-        judul: 'Tolak penjemputan',
-        isi: TextField(
-          controller: teks,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Alasan'),
-        ),
-        aksi: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              c,
-              teks.text.trim().isEmpty ? null : teks.text.trim(),
-            ),
-            child: const Text('Tolak'),
-          ),
-        ],
+      pemicu: pemicu,
+      muat: (hal) => ref.read(bankSampahRepositoryProvider).penjemputan(status, halaman: hal),
+      kosong: switch (status) {
+        'diajukan' => 'Tidak ada permintaan jemput baru\nPermintaan dari warga akan muncul di sini.',
+        'diambil' => 'Tidak ada sampah yang menunggu ditimbang\nSampah yang sudah diambil bentor muncul di sini.',
+        'dijadwalkan,menuju' => 'Tidak ada penjemputan terjadwal\nTugaskan bentor dari permintaan baru.',
+        _ => 'Belum ada riwayat penjemputan\nPenjemputan yang selesai atau ditolak tercatat di sini.',
+      },
+      itemBuilder: (context, p, segarkan) => _KartuJemputBs(
+        penjemputan: p,
+        titikBank: titikBank,
+        catat: catat,
+        segarkan: () {
+          segarkan();
+          _segarkanRingkasan(ref);
+        },
       ),
     );
   }
 }
 
-class _FormJadwal extends ConsumerStatefulWidget {
-  const _FormJadwal({required this.penjemputan});
+/// Kartu penjemputan untuk pengelola: siapa, di mana, seberapa jauh, lalu aksi sesuai status.
+class _KartuJemputBs extends ConsumerWidget {
+  const _KartuJemputBs({required this.penjemputan, required this.titikBank, required this.catat, required this.segarkan});
 
   final Penjemputan penjemputan;
-
-  @override
-  ConsumerState<_FormJadwal> createState() => _FormJadwalState();
-}
-
-class _FormJadwalState extends ConsumerState<_FormJadwal> {
-  int? _armadaId;
-  DateTime _jadwal = DateTime.now().add(const Duration(hours: 1));
-  bool _menyimpan = false;
-
-  Future<void> _pilihWaktu() async {
-    final tgl = await showDatePicker(
-      context: context,
-      initialDate: _jadwal,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 30)),
-    );
-    if (tgl == null || !mounted) return;
-    final jam = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_jadwal),
-    );
-    if (jam == null) return;
-    setState(
-      () => _jadwal = DateTime(
-        tgl.year,
-        tgl.month,
-        tgl.day,
-        jam.hour,
-        jam.minute,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final armada = ref.watch(armadaBsProvider);
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: TampilanAsync(
-        nilai: armada,
-        onUlang: () => ref.invalidate(armadaBsProvider),
-        data: (data) {
-          final tersedia = data.$1
-              .where((a) => a.status != 'nonaktif')
-              .toList();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Jadwalkan penjemputan',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              if (tersedia.isEmpty)
-                const Text(
-                  'Belum ada armada aktif. Tambahkan bentor di tab Bentor.',
-                ),
-              RadioGroup<int>(
-                groupValue: _armadaId,
-                onChanged: (v) => setState(() => _armadaId = v),
-                child: Column(
-                  children: [
-                    for (final a in tersedia)
-                      RadioListTile<int>(
-                        value: a.id,
-                        title: Text(
-                          '${a.driver?.name ?? '-'} · ${a.platNomor}',
-                        ),
-                        subtitle: Text(
-                          '${a.status} · ${a.tugasAktif} tugas berjalan',
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.event),
-                title: Text(tanggalJam(_jadwal)),
-                subtitle: const Text('Ketuk untuk mengubah waktu'),
-                onTap: _pilihWaktu,
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: _armadaId == null || _menyimpan
-                    ? null
-                    : () async {
-                        setState(() => _menyimpan = true);
-                        final ok = await jalankan(
-                          context,
-                          () => ref
-                              .read(bankSampahRepositoryProvider)
-                              .jadwalkan(
-                                widget.penjemputan.id,
-                                _armadaId!,
-                                _jadwal,
-                              ),
-                          sukses: 'Penjemputan dijadwalkan.',
-                        );
-                        if (!context.mounted) return;
-                        setState(() => _menyimpan = false);
-                        if (ok) {
-                          ref.invalidate(armadaBsProvider);
-                          Navigator.pop(context, true);
-                        }
-                      },
-                child: const Text('Simpan jadwal'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _BentorTab extends ConsumerWidget {
-  const _BentorTab();
+  final LatLng? titikBank;
+  final Future<void> Function([Penjemputan?]) catat;
+  final VoidCallback segarkan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(armadaBsProvider);
-
-    return RefreshIndicator(
-      onRefresh: () async {
-        ref.invalidate(armadaBsProvider);
-        await ref.read(armadaBsProvider.future);
-      },
-      child: TampilanAsync(
-        nilai: data,
-        onUlang: () => ref.invalidate(armadaBsProvider),
-        data: (d) {
-          final (armada, tanpaArmada) = d;
-          return ListView(
-            padding: paddingAman(context, dasar: const EdgeInsets.all(12)),
-            children: [
-              FilledButton.icon(
-                onPressed: () async {
-                  if (await context.push<bool>('/bs/bentor/baru') == true) {
-                    ref.invalidate(armadaBsProvider);
-                  }
-                },
-                icon: const Icon(Icons.person_add),
-                label: const Text('Tambah akun bentor'),
-              ),
-              const SizedBox(height: 12),
-              if (armada.isEmpty) const Kosong(pesan: 'Belum ada armada.'),
-              for (final a in armada) _KartuArmada(armada: a),
-              if (tanpaArmada.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  'Bentor tanpa armada',
-                  style: Theme.of(context).textTheme.titleSmall,
+    final p = penjemputan;
+    final jarak = titikBank == null
+        ? null
+        : jarakKm(const Distance().as(LengthUnit.Meter, titikBank!, LatLng(p.lat, p.lng)) / 1000);
+    final hp = p.warga?.phone;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                FotoProfil(nama: p.warga?.name, url: p.warga?.fotoUrl),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.warga?.name ?? '-', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                      Text(
+                        'Diajukan ${waktuRamah(p.createdAt)}',
+                        style: const TextStyle(fontSize: 12, color: TemaAplikasi.redup),
+                      ),
+                    ],
+                  ),
                 ),
-                for (final u in tanpaArmada)
-                  Card(
-                    child: ListTile(
-                      title: Text(u.name),
-                      subtitle: Text(u.phone ?? u.email),
-                      trailing: TextButton(
-                        onPressed: () async {
-                          final plat = await _mintaPlat(context);
-                          if (plat == null || !context.mounted) return;
-                          final ok = await jalankan(
-                            context,
-                            () => ref
-                                .read(bankSampahRepositoryProvider)
-                                .tambahArmada(u.id, plat, null),
-                            sukses: 'Armada ditambahkan.',
-                          );
-                          if (ok) ref.invalidate(armadaBsProvider);
-                        },
-                        child: const Text('Beri armada'),
+                LabelStatus(labelStatusJemput[p.status] ?? p.status, warna: warnaStatus(p.status)),
+              ],
+            ),
+            // Penghitung waktu seperti pesanan di aplikasi mitra: berapa lama warga menunggu
+            if (p.status == 'diajukan' && p.createdAt != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(alignment: Alignment.centerLeft, child: ChipTunggu(sejak: p.createdAt!, label: 'Menunggu')),
+              ),
+            const SizedBox(height: 10),
+            _BarisInfo(
+              ikon: Icons.location_on_outlined,
+              teks: jarak == null ? p.alamat : '${p.alamat} · $jarak dari bank',
+            ),
+            if (p.perkiraanKg != null) _BarisInfo(ikon: Icons.scale_outlined, teks: 'Perkiraan ${kg(p.perkiraanKg)}'),
+            if (p.catatan != null && p.catatan!.isNotEmpty)
+              _BarisInfo(ikon: Icons.sticky_note_2_outlined, teks: 'Catatan: ${p.catatan}'),
+            if (p.jadwalAt != null)
+              _BarisInfo(
+                ikon: Icons.two_wheeler,
+                teks: 'Jadwal ${waktuRamah(p.jadwalAt)} · ${p.driver?.name ?? ''} (${p.platNomor ?? ''})',
+              ),
+            // Seperti order ojek: pengelola tahu bentor sudah melihat dan menerima tugasnya
+            if (p.status == 'dijadwalkan')
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: p.diterimaAt == null
+                    ? _BelumDiterima(penjemputan: p, segarkan: segarkan)
+                    : _BarisInfo(ikon: Icons.check_circle_outline, teks: 'Diterima bentor ${waktuRamah(p.diterimaAt)}'),
+              ),
+            // Bentor sudah tiba dan menunggu warga menyerahkan sampah
+            if (p.sudahSampai)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _BarisInfo(ikon: Icons.where_to_vote_outlined, teks: 'Bentor sudah sampai ${waktuRamah(p.sampaiAt)}'),
+              ),
+            if (hp != null)
+              _BarisInfo(
+                ikon: Icons.phone_outlined,
+                teks: hp,
+                onTap: () => launchUrl(Uri(scheme: 'tel', path: hp), mode: LaunchMode.externalApplication),
+              ),
+            if (p.fotoUrl != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    p.fotoUrl!,
+                    height: 120,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            if (p.rating != null) RingkasPenilaian(rating: p.rating!, ulasan: p.ulasan),
+            if (p.fotoBuktiUrl != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Foto bukti dari bentor',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TemaAplikasi.redup),
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(
+                        p.fotoBuktiUrl!,
+                        height: 120,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Text('Foto bukti tidak dapat dimuat.', style: TextStyle(fontSize: 12)),
                       ),
                     ),
-                  ),
-              ],
-            ],
-          );
-        },
+                  ],
+                ),
+              ),
+            if (p.status == 'diajukan' && p.kendala != null)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.report_problem_outlined, size: 18, color: TemaAplikasi.kuningTua),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Gagal dijemput: ${p.kendala}. Jadwalkan ulang.',
+                        style: const TextStyle(fontSize: 12.5, color: TemaAplikasi.kuningTua),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 6),
+            _AksiJemput(penjemputan: p, catat: catat, segarkan: segarkan),
+          ],
+        ),
       ),
     );
   }
+}
 
-  Future<String?> _mintaPlat(BuildContext context) {
+/// Tugas yang belum diterima bentor, dengan lama menunggunya. Lewat 10 menit muncul
+/// tombol Alihkan, seperti order yang dialihkan ke driver lain.
+class _BelumDiterima extends ConsumerWidget {
+  const _BelumDiterima({required this.penjemputan, required this.segarkan});
+
+  static const _batas = Duration(minutes: 10);
+
+  final Penjemputan penjemputan;
+  final VoidCallback segarkan;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = penjemputan;
+    final sejak = p.dijadwalkanAt;
+    final lama = sejak == null ? Duration.zero : DateTime.now().difference(sejak);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (sejak == null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(99)),
+            child: const Text(
+              'Menunggu diterima bentor',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: TemaAplikasi.kuningTua),
+            ),
+          )
+        else
+          ChipTunggu(sejak: sejak, label: 'Menunggu diterima bentor', kuning: _batas, merah: _batas * 2),
+        if (lama >= _batas)
+          OutlinedButton.icon(
+            onPressed: () async {
+              if (await tugaskanJemput(context, ref, p, ulang: true)) segarkan();
+            },
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
+            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+            label: const Text('Alihkan'),
+          ),
+      ],
+    );
+  }
+}
+
+class _BarisInfo extends StatelessWidget {
+  const _BarisInfo({required this.ikon, required this.teks, this.onTap});
+
+  final IconData ikon;
+  final String teks;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isi = Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(ikon, size: 16, color: onTap == null ? TemaAplikasi.redup : TemaAplikasi.hijau),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              teks,
+              style: TextStyle(
+                fontSize: 13,
+                color: onTap == null ? TemaAplikasi.teks : TemaAplikasi.hijau,
+                fontWeight: onTap == null ? FontWeight.w400 : FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return onTap == null ? isi : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(8), child: isi);
+  }
+}
+
+/// Tombol sesuai status: jadwalkan/tolak, jadwal ulang/batalkan, lacak bentor, atau catat setoran.
+class _AksiJemput extends ConsumerWidget {
+  const _AksiJemput({required this.penjemputan, required this.catat, required this.segarkan});
+
+  final Penjemputan penjemputan;
+  final Future<void> Function([Penjemputan?]) catat;
+  final VoidCallback segarkan;
+
+  Future<String?> _mintaAlasan(BuildContext context, {String judul = 'Tolak penjemputan', String ya = 'Tolak'}) {
     final teks = TextEditingController();
     return showDialog<String>(
       context: context,
       builder: (c) => DialogAplikasi(
-        judul: 'Plat nomor bentor',
-        isi: TextField(
-          controller: teks,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(hintText: 'BE 1234 AB'),
-        ),
+        judul: judul,
+        isi: TextField(controller: teks, autofocus: true, decoration: const InputDecoration(labelText: 'Alasan')),
         aksi: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Batal'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              c,
-              teks.text.trim().isEmpty ? null : teks.text.trim(),
-            ),
-            child: const Text('Simpan'),
+            onPressed: () => Navigator.pop(c, teks.text.trim().isEmpty ? null : teks.text.trim()),
+            child: Text(ya),
           ),
         ],
       ),
     );
   }
-}
-
-class _KartuArmada extends ConsumerWidget {
-  const _KartuArmada({required this.armada});
-
-  final Armada armada;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final a = armada;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.two_wheeler)),
-        title: Text('${a.driver?.name ?? '-'} · ${a.platNomor}'),
-        subtitle: Text(
-          '${a.driver?.phone ?? ''}${a.driverAktif ? '' : ' · AKUN NONAKTIF'}\n'
-          '${a.tugasAktif} tugas berjalan${a.kapasitasKg != null ? ' · kapasitas ${kg(a.kapasitasKg)}' : ''}',
-        ),
-        isThreeLine: true,
-        trailing: PopupMenuButton<String>(
-          tooltip: 'Ubah status',
-          onSelected: (pilihan) async {
-            final repo = ref.read(bankSampahRepositoryProvider);
-            if (pilihan == 'reset-password') {
-              await resetPasswordAkun(
-                context,
-                nama: a.driver?.name ?? 'driver',
-                reset: () => repo.resetPasswordBentor(a.driver!.id),
-              );
-              return;
-            }
-            final bool ok;
-            if (pilihan.startsWith('akun-')) {
-              final aktif = pilihan == 'akun-aktif';
-              if (!aktif &&
-                  !await konfirmasi(
-                    context,
-                    'Nonaktifkan akun ${a.driver?.name}?',
-                    'Driver langsung keluar dari aplikasi di semua perangkat dan armadanya ikut nonaktif.',
-                    ya: 'Nonaktifkan',
-                  )) {
-                return;
-              }
-              if (!context.mounted) return;
-              ok = await jalankan(
-                context,
-                () => repo.ubahStatusAkunBentor(a.driver!.id, aktif),
-                sukses: aktif
-                    ? 'Akun driver diaktifkan. Aktifkan juga armadanya (Siaga).'
-                    : 'Akun driver dinonaktifkan.',
-              );
-            } else {
-              ok = await jalankan(
-                context,
-                () => repo.ubahArmada(a.id, {'status': pilihan}),
-                sukses: 'Status armada diubah.',
-              );
-            }
-            if (ok) ref.invalidate(armadaBsProvider);
-          },
-          itemBuilder: (_) => [
-            if (a.driverAktif)
-              const PopupMenuItem(value: 'siaga', child: Text('Armada: Siaga')),
-            const PopupMenuItem(
-              value: 'nonaktif',
-              child: Text('Armada: Nonaktif'),
+    final p = penjemputan;
+    final repo = ref.read(bankSampahRepositoryProvider);
+    const kecil = Size(0, 42);
+    return switch (p.status) {
+      'diajukan' => Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(
+              onPressed: () async {
+                final alasan = await _mintaAlasan(context);
+                if (alasan == null || !context.mounted) return;
+                final ok = await jalankan(context, () => repo.tolakJemput(p.id, alasan), sukses: 'Penjemputan ditolak.');
+                if (ok) segarkan();
+              },
+              child: const Text('Tolak'),
             ),
-            const PopupMenuDivider(),
-            if (a.driverAktif && a.driver != null)
-              const PopupMenuItem(
-                value: 'reset-password',
-                child: Text('Reset password driver'),
-              ),
-            if (a.driverAktif)
-              const PopupMenuItem(
-                value: 'akun-nonaktif',
-                child: Text('Nonaktifkan akun driver'),
-              )
-            else
-              const PopupMenuItem(
-                value: 'akun-aktif',
-                child: Text('Aktifkan akun driver'),
-              ),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: kecil),
+              onPressed: () async {
+                if (await tugaskanJemput(context, ref, p)) segarkan();
+              },
+              child: const Text('Jadwalkan'),
+            ),
           ],
-          child: LabelStatus(
-            a.driverAktif ? a.status : 'akun nonaktif',
-            warna: warnaStatus(a.driverAktif ? a.status : 'nonaktif'),
+        ),
+      'dijadwalkan' => Wrap(
+          // Tombol turun baris di layar sempit, tidak meluap
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(
+              onPressed: () async {
+                final alasan = await _mintaAlasan(context, judul: 'Batalkan penjemputan', ya: 'Batalkan');
+                if (alasan == null || !context.mounted) return;
+                final ok = await jalankan(
+                  context,
+                  () => repo.batalkanJemput(p.id, alasan),
+                  sukses: 'Penjemputan dibatalkan. Warga dan bentor sudah dikabari.',
+                );
+                if (ok) segarkan();
+              },
+              child: const Text('Batalkan'),
+            ),
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(minimumSize: kecil),
+              onPressed: () async {
+                if (await tugaskanJemput(context, ref, p, ulang: true)) segarkan();
+              },
+              child: const Text('Jadwal ulang'),
+            ),
+          ],
+        ),
+      'menuju' => Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => context.push('/bs/jemput/${p.id}/lacak'),
+            icon: const Icon(Icons.share_location, size: 18),
+            label: const Text('Lacak bentor'),
           ),
         ),
-      ),
-    );
+      'diambil' => Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: kecil),
+            onPressed: () async {
+              await catat(p);
+              segarkan();
+            },
+            icon: const Icon(Icons.scale),
+            label: const Text('Catat Setoran'),
+          ),
+        ),
+      _ => const SizedBox.shrink(),
+    };
   }
 }
 
-class _Lainnya extends ConsumerWidget {
-  const _Lainnya({required this.onSetoran, required this.onBentor});
-  final VoidCallback onSetoran;
-  final VoidCallback onBentor;
+/// Tab Kelola: profil pengelola, menu operasional dalam kisi per kelompok, lalu akun.
+class _KelolaBs extends ConsumerWidget {
+  const _KelolaBs();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListView(
-      padding: paddingAman(context, dasar: const EdgeInsets.all(20)),
-      children: [
-        Card(
-          child: ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.storefront_outlined)),
-            title: Text(
-              ref.watch(authProvider).value?.name ?? 'Pengelola',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-            subtitle: const Text('Operator bank sampah'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/akun'),
-          ),
-        ),
-        const SizedBox(height: 20),
-        ListTile(
-          leading: const Icon(Icons.receipt_long_outlined),
-          title: const Text('Riwayat setoran'),
-          onTap: onSetoran,
-        ),
-        ListTile(
-          leading: const Icon(Icons.two_wheeler_outlined),
-          title: const Text('Kelola bentor'),
-          onTap: onBentor,
-        ),
-        ListTile(
-          leading: const Icon(Icons.map_outlined),
-          title: const Text('Peta titik tempat sampah'),
-          subtitle: const Text('Batas polygon Panaragan & titik TPS'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/bs/peta'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.sell_outlined),
-          title: const Text('Atur harga sampah'),
-          onTap: () => context.push('/bs/harga'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.account_balance_wallet_outlined),
-          title: const Text('Persetujuan penarikan saldo'),
-          onTap: () async {
-            await context.push('/bs/penarikan');
-            ref.invalidate(dashboardBsProvider);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.factory_outlined),
-          title: const Text('Penjualan ke pengepul'),
-          onTap: () => context.push('/bs/pengepul'),
-        ),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: const Text('Akun saya'),
-          onTap: () => context.push('/akun'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.logout),
-          title: const Text('Keluar'),
-          onTap: () async {
-            if (await konfirmasi(
-              context,
-              'Keluar?',
-              'Anda perlu login lagi untuk memakai aplikasi.',
-              ya: 'Keluar',
-            )) {
-              await ref.read(authProvider.notifier).logout();
-            }
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _DialogBatalSetoran extends StatefulWidget {
-  const _DialogBatalSetoran({required this.setoran});
-
-  final Setoran setoran;
-
-  @override
-  State<_DialogBatalSetoran> createState() => _DialogBatalSetoranState();
-}
-
-class _DialogBatalSetoranState extends State<_DialogBatalSetoran> {
-  final _alasan = TextEditingController();
-  String? _galat;
-
-  @override
-  void dispose() {
-    _alasan.dispose();
-    super.dispose();
-  }
-
-  void _kirim() {
-    final isi = _alasan.text.trim();
-    if (isi.length < 3) {
-      setState(() => _galat = 'Tulis alasan pembatalan.');
-      return;
-    }
-    Navigator.pop(context, isi);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.setoran;
-    return DialogAplikasi(
-      judul: 'Batalkan setoran?',
-      isi: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final user = ref.watch(authProvider).value;
+    final d = ref.watch(dashboardBsProvider).value;
+    final menunggu = d?.penarikanDiajukan ?? 0;
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(dashboardBsProvider);
+        await ref.read(dashboardBsProvider.future);
+      },
+      child: ListView(
+        padding: paddingAman(context, dasar: const EdgeInsets.only(bottom: 24)),
         children: [
-          Text(
-            s.donasi
-                ? 'Donasi ${kg(s.totalKg)} dari ${s.namaWarga ?? '-'} dibatalkan. Saldo tidak berubah.'
-                : 'Saldo ${s.namaWarga ?? '-'} berkurang ${rupiah(s.totalNilai)}.',
+          KepalaProfil(
+            nama: user?.name ?? 'Pengelola',
+            keterangan: user?.bankSampah?.nama ?? 'Bank sampah',
+            label: ['Pengelola', ?user?.bankSampah?.kode],
+            fotoUrl: user?.fotoUrl,
+            onUbahFoto: () => ubahFotoProfil(context, ref),
+            onUbah: () => context.push('/akun'),
+            kartu: Row(
+              children: [
+                Expanded(child: AngkaProfil(label: 'Nasabah', nilai: angka(d?.jumlahNasabah ?? 0))),
+                Expanded(flex: 2, child: AngkaProfil(label: 'Saldo nasabah', nilai: rupiah(d?.totalSaldoNasabah ?? 0))),
+                Expanded(child: AngkaProfil(label: 'Minta tarik', nilai: angka(menunggu), penting: menunggu > 0)),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _alasan,
-            autofocus: true,
-            maxLength: 500,
-            decoration: InputDecoration(
-              labelText: 'Alasan',
-              hintText: 'Misalnya salah timbang',
-              errorText: _galat,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _KelompokMenu('Keuangan', [
+                  _UbinMenu(
+                    Icons.account_balance_wallet_outlined,
+                    'Penarikan saldo',
+                    warna: TemaAplikasi.kuningTua,
+                    lencana: menunggu,
+                    onTap: () async {
+                      await context.push('/bs/penarikan');
+                      ref.invalidate(dashboardBsProvider);
+                    },
+                  ),
+                  _UbinMenu(Icons.account_balance_outlined, 'Buku kas', warna: TemaAplikasi.hijau, onTap: () => context.push('/bs/kas')),
+                  _UbinMenu(Icons.summarize_outlined, 'Laporan bulanan', warna: TemaAplikasi.hijauPekat, onTap: () => context.push('/bs/laporan')),
+                ]),
+                _KelompokMenu('Setoran dan gudang', [
+                  _UbinMenu(Icons.receipt_long_outlined, 'Riwayat setoran', warna: const Color(0xFF7C3AED), onTap: () => context.push('/bs/setoran')),
+                  _UbinMenu(Icons.warehouse_outlined, 'Stok gudang', warna: const Color(0xFFEA580C), onTap: () => context.push('/bs/stok')),
+                  _UbinMenu(Icons.factory_outlined, 'Jual ke pengepul', warna: const Color(0xFF0E7490), onTap: () => context.push('/bs/pengepul')),
+                ]),
+                _KelompokMenu('Armada', [
+                  _UbinMenu(Icons.radar_rounded, 'Peta armada', warna: TemaAplikasi.hijau, onTap: () => context.push('/bs/armada')),
+                  _UbinMenu(Icons.leaderboard_outlined, 'Kinerja bentor', warna: const Color(0xFF0E7490), onTap: () => context.push('/bs/kinerja-bentor')),
+                  _UbinMenu(Icons.two_wheeler_outlined, 'Kelola bentor', warna: TemaAplikasi.hijauPekat, onTap: () => context.push('/bs/bentor')),
+                ]),
+                _KelompokMenu('Operasional', [
+                  _UbinMenu(Icons.sell_outlined, 'Atur harga', warna: TemaAplikasi.kuningTua, onTap: () => context.push('/bs/harga')),
+                  _UbinMenu(Icons.map_outlined, 'Peta wilayah', warna: const Color(0xFF7C3AED), onTap: () => context.push('/bs/peta')),
+                ]),
+                GrupPengaturan('Akun', [
+                  ButirPengaturan(
+                    Icons.storefront_outlined,
+                    'Profil bank sampah',
+                    keterangan: 'Nomor HP publik, jam buka, dan alamat',
+                    onTap: () => context.push('/bs/profil-bank'),
+                  ),
+                  ButirPengaturan(Icons.person_outline, 'Ubah profil', onTap: () => context.push('/akun')),
+                  ButirPengaturan(Icons.lock_outline, 'Ganti password', onTap: () => context.push('/akun/password')),
+                  ButirPengaturan(
+                    Icons.devices_outlined,
+                    'Perangkat aktif',
+                    keterangan: 'Lihat dan keluarkan perangkat lain',
+                    onTap: () => context.push('/akun/perangkat'),
+                  ),
+                ]),
+                GrupPengaturan('Bantuan', [
+                  ButirPengaturan(
+                    Icons.live_help_outlined,
+                    'Pusat bantuan',
+                    keterangan: 'Setoran, penugasan bentor, penarikan, dan harga',
+                    onTap: () => context.push('/akun/bantuan'),
+                  ),
+                  ButirPengaturan(Icons.privacy_tip_outlined, 'Kebijakan privasi', onTap: () => context.push('/akun/privasi')),
+                  ButirPengaturan(Icons.info_outline, 'Tentang aplikasi', onTap: () => context.push('/akun/tentang')),
+                ]),
+                KakiProfil(onKeluar: () => ref.read(authProvider.notifier).logout()),
+              ],
             ),
           ),
         ],
       ),
-      aksi: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Kembali'),
-        ),
-        FilledButton(onPressed: _kirim, child: const Text('Batalkan setoran')),
-      ],
     );
   }
+}
+
+/// Satu kelompok menu dalam kisi tiga kolom.
+class _KelompokMenu extends StatelessWidget {
+  const _KelompokMenu(this.judul, this.isi);
+
+  final String judul;
+  final List<Widget> isi;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  judul.toUpperCase(),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .6, color: TemaAplikasi.redup),
+                ),
+              ),
+            ),
+            LayoutBuilder(
+              builder: (context, batas) {
+                const kolom = 3;
+                const jarak = 10.0;
+                final lebar = (batas.maxWidth - jarak * (kolom - 1)) / kolom;
+                return Wrap(
+                  spacing: jarak,
+                  runSpacing: jarak,
+                  children: [for (final u in isi) SizedBox(width: lebar, child: u)],
+                );
+              },
+            ),
+          ],
+        ),
+      );
+}
+
+class _UbinMenu extends StatelessWidget {
+  const _UbinMenu(this.ikon, this.label, {required this.onTap, this.lencana = 0, this.warna = TemaAplikasi.hijau});
+
+  final IconData ikon;
+  final String label;
+  final VoidCallback onTap;
+  final int lencana;
+
+  /// Warna ikon dan rona ubin; sama dengan Akses cepat di beranda untuk menu yang sama.
+  final Color warna;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: lencana > 0 ? '$label, ${angka(lencana)} menunggu' : label,
+        excludeSemantics: true,
+        child: TekanSkala(
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: onTap,
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: TemaAplikasi.garis),
+                  gradient: LinearGradient(
+                    colors: [Colors.white, warna.withValues(alpha: .07)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 104),
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),
+                  child: Column(
+                    children: [
+                      Badge(
+                        isLabelVisible: lencana > 0,
+                        label: Text(angka(lencana)),
+                        backgroundColor: const Color(0xFFDC2626),
+                        child: Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [warna.withValues(alpha: .2), warna.withValues(alpha: .08)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Icon(ikon, color: warna, size: 23),
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }

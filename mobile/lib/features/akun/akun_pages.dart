@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/foto_profil.dart';
 import '../../core/models/user.dart';
 import '../../core/format.dart';
 import '../../core/peta.dart';
@@ -19,6 +20,27 @@ const _labelRole = {
   Role.bentor: 'Driver Bentor',
   Role.dlh: 'DLH',
 };
+
+/// Ganti atau hapus foto profil akun yang sedang masuk (semua peran).
+Future<void> ubahFotoProfil(BuildContext context, WidgetRef ref) async {
+  final user = ref.read(authProvider).value;
+  if (user == null) return;
+  final repo = ref.read(umumRepositoryProvider);
+  final sesi = ref.read(authProvider.notifier);
+  await aturFoto(
+    context,
+    judul: 'Foto profil',
+    keterangan: switch (user.role) {
+      Role.warga => 'Tampil untuk bank sampah, bentor yang menjemput, dan warga lain di preloved.',
+      Role.bentor => 'Tampil untuk warga yang kamu jemput dan pengelola bank sampahmu.',
+      _ => 'Tampil di profil akunmu.',
+    },
+    adaFoto: user.fotoUrl != null,
+    nama: user.name,
+    unggah: (foto) async => sesi.perbarui(await repo.unggahFotoProfil(foto)),
+    hapus: () async => sesi.perbarui(await repo.hapusFotoProfil()),
+  );
+}
 
 /// Isi tab "Akun" (dipakai semua role): profil, ganti password, keluar.
 class AkunIsi extends ConsumerStatefulWidget {
@@ -77,28 +99,50 @@ class _AkunIsiState extends ConsumerState<AkunIsi> {
     return ListView(
       padding: paddingAman(context),
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: CircleAvatar(
-            child: Text(user.name.isEmpty ? '?' : user.name[0].toUpperCase()),
+        const SizedBox(height: 8),
+        Center(
+          child: FotoProfilUbah(
+            foto: FotoProfil(
+              nama: user.name,
+              url: user.fotoUrl,
+              ukuran: 96,
+              bingkai: TemaAplikasi.garisHijau,
+              tebalBingkai: 3,
+            ),
+            onTap: () => ubahFotoProfil(context, ref),
           ),
-          title: Text(
-            user.name,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          subtitle: Text(
-            '${_labelRole[user.role]}${user.bankSampah != null ? ' · ${user.bankSampah!.nama}' : ''}\n${user.email}',
-          ),
-          isThreeLine: true,
         ),
-        const Divider(),
+        const SizedBox(height: 10),
+        Center(
+          child: TextButton(
+            onPressed: () => ubahFotoProfil(context, ref),
+            child: Text(user.fotoUrl == null ? 'Tambah foto profil' : 'Ganti foto profil'),
+          ),
+        ),
+        Text(
+          user.name,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '${_labelRole[user.role]}${user.bankSampah != null ? ' · ${user.bankSampah!.nama}' : ''}\n${user.email}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12.5, height: 1.45, color: TemaAplikasi.redup),
+        ),
+        const SizedBox(height: 20),
         Form(
           key: _form,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const _JudulBagianAkun('Data diri'),
               TextFormField(
                 controller: _nama,
-                decoration: const InputDecoration(labelText: 'Nama'),
+                textInputAction: TextInputAction.next,
+                textCapitalization: TextCapitalization.words,
+                autofillHints: const [AutofillHints.name],
+                decoration: const InputDecoration(labelText: 'Nama', prefixIcon: Icon(Icons.person_outline)),
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Nama wajib diisi.'
                     : null,
@@ -107,18 +151,28 @@ class _AkunIsiState extends ConsumerState<AkunIsi> {
               TextFormField(
                 controller: _hp,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Nomor HP'),
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                decoration: const InputDecoration(labelText: 'Nomor HP', prefixIcon: Icon(Icons.phone_outlined)),
                 validator: (v) =>
                     RegExp(r'^(\+62|62|0)8[0-9]{7,12}$')
                         .hasMatch(v?.trim() ?? '')
                     ? null
                     : 'Nomor HP diawali 08.',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 22),
+              _JudulBagianAkun(user.role == Role.warga ? 'Alamat dan titik jemput' : 'Alamat'),
               TextFormField(
                 controller: _alamat,
-                decoration: const InputDecoration(labelText: 'Alamat'),
+                textCapitalization: TextCapitalization.sentences,
+                autofillHints: const [AutofillHints.fullStreetAddress],
+                decoration: const InputDecoration(
+                  labelText: 'Alamat',
+                  hintText: 'Jalan, RT/RW, tiyuh',
+                  prefixIcon: Icon(Icons.home_outlined),
+                ),
                 maxLines: 2,
+                minLines: 1,
               ),
               if (user.role == Role.warga) ...[
                 const SizedBox(height: 12),
@@ -127,46 +181,17 @@ class _AkunIsiState extends ConsumerState<AkunIsi> {
                   onBerubah: (t) => setState(() => _titik = t),
                 ),
               ],
-              const SizedBox(height: 16),
-              FilledButton(
+              const SizedBox(height: 22),
+              // Ganti password, perangkat, dan keluar ada di menu Profil; di sini hanya data diri
+              FilledButton.icon(
                 onPressed: _menyimpan ? null : _simpan,
-                child: const Text(
-                  'Simpan Profil',
-                  style: TextStyle(
-                    letterSpacing: 0.1,
-                    fontFeatures: [FontFeature('liga', 0)],
-                  ),
-                ),
+                icon: _menyimpan
+                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                    : const Icon(Icons.check_rounded),
+                label: Text(_menyimpan ? 'Menyimpan…' : 'Simpan perubahan'),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: () => context.push('/akun/password'),
-          icon: const Icon(Icons.lock_reset),
-          label: const Text('Ganti password'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => context.push('/akun/perangkat'),
-          icon: const Icon(Icons.devices_outlined),
-          label: const Text('Perangkat aktif'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () async {
-            if (await konfirmasi(
-              context,
-              'Keluar?',
-              'Anda perlu login lagi untuk memakai aplikasi.',
-              ya: 'Keluar',
-            )) {
-              await ref.read(authProvider.notifier).logout();
-            }
-          },
-          icon: const Icon(Icons.logout),
-          label: const Text('Keluar'),
         ),
       ],
     );
@@ -174,12 +199,28 @@ class _AkunIsiState extends ConsumerState<AkunIsi> {
 }
 
 /// Halaman akun mandiri (untuk role yang tidak punya tab Akun, mis. bentor).
+/// Judul kecil kelompok isian di halaman Ubah profil.
+class _JudulBagianAkun extends StatelessWidget {
+  const _JudulBagianAkun(this.teks);
+
+  final String teks;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 10),
+        child: Text(
+          teks.toUpperCase(),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6, color: TemaAplikasi.redup),
+        ),
+      );
+}
+
 class AkunPage extends StatelessWidget {
   const AkunPage({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Akun')),
+    appBar: AppBar(title: const Text('Ubah profil')),
     body: const AkunIsi(),
   );
 }
@@ -393,7 +434,7 @@ class PerangkatPage extends ConsumerWidget {
                       subtitle: Text(
                         p.saatIni
                             ? 'Perangkat ini'
-                            : 'Terakhir aktif ${tanggalJam(p.terakhirDipakai ?? p.dibuat)}',
+                            : 'Terakhir aktif ${waktuRamah(p.terakhirDipakai ?? p.dibuat)}',
                         style: TextStyle(
                           color: p.saatIni ? TemaAplikasi.hijau : TemaAplikasi.redup,
                           fontWeight: p.saatIni ? FontWeight.w700 : FontWeight.w400,
@@ -500,7 +541,7 @@ class _HapusAkunPageState extends ConsumerState<HapusAkunPage> {
     try {
       await ref.read(umumRepositoryProvider).hapusAkun(_password.text);
       if (!mounted) return;
-      tampilPesan(context, 'Akun Anda sudah dihapus.');
+      tampilPesan(context, 'Akunmu sudah dihapus.');
       await ref.read(authProvider.notifier).logout();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -584,7 +625,7 @@ class KebijakanPrivasiPage extends StatelessWidget {
     (
       'Data yang kami simpan',
       [
-        'Nama, email, nomor HP, alamat, dan titik rumah yang kamu isi.',
+        'Nama, email, nomor HP, alamat, titik rumah, dan foto profil yang kamu isi.',
         'Riwayat setoran, donasi, penjemputan, dan penarikan saldo.',
         'Foto dan keterangan barang preloved, serta isi chat dengan pembeli atau penjual.',
       ],
@@ -594,7 +635,7 @@ class KebijakanPrivasiPage extends StatelessWidget {
       [
         'Pengelola bank sampah tempat kamu menabung: nama, kontak, alamat, dan saldo di bank itu.',
         'Bentor yang ditugaskan: alamat dan titik penjemputanmu.',
-        'Lawan chat preloved: namamu dan pesan di percakapan itu.',
+        'Lawan chat preloved: nama, foto profil, dan pesan di percakapan itu.',
         'DLH Kabupaten Tulang Bawang Barat, untuk mengawasi kinerja bank sampah.',
       ],
     ),
@@ -602,13 +643,15 @@ class KebijakanPrivasiPage extends StatelessWidget {
       'Lokasi dan kamera',
       [
         'Lokasi dipakai saat kamu menandai titik rumah, mencari bank sampah terdekat, atau minta jemput.',
-        'Kamera dipakai hanya saat kamu memotret barang atau sampah.',
+        'Kamera dipakai hanya saat kamu memotret barang, sampah, atau foto profil.',
+        'Lokasi bentor terlihat oleh bank sampahnya selama bentor online, dan oleh warga hanya saat bentor menuju rumahnya. '
+            'Saat bentor istirahat, lokasinya dihapus. Tidak ada riwayat jejak yang disimpan.',
       ],
     ),
     (
       'Hakmu',
       [
-        'Mengubah profil kapan saja di menu Akun.',
+        'Mengubah profil dan foto profil kapan saja di menu Akun.',
         'Mengeluarkan perangkat lain di menu Perangkat aktif.',
         'Menghapus akun di menu Hapus akun.',
       ],

@@ -238,6 +238,10 @@ void main() {
       ]);
       expect(repo.tersimpan.length, 1);
       expect(await storage.baca(3, 1), isNull);
+      // Struk digital tampil sebelum kembali ke awal
+      expect(find.text('Setoran tercatat'), findsOneWidget);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Selesai'));
+      await tester.pumpAndSettle();
       expect(find.text('Mulai setoran'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -50,11 +50,17 @@ class AppServiceProvider extends ServiceProvider
         // Reset password oleh pengelola: 20/jam per pengelola
         RateLimiter::for('reset-password', fn (Request $request) => Limit::perHour(20)->by('reset-password|'.$request->user()?->id));
 
+        // Bentor berbagi lokasi: aplikasi mengirim tiap ±20 detik, batas 6/menit
+        RateLimiter::for('lokasi', fn (Request $request) => Limit::perMinute(6)->by('lokasi|'.$request->user()?->id));
+
         // Kirim pesan chat: 30/menit per user
         RateLimiter::for('pesan', fn (Request $request) => Limit::perMinute(30)->by('pesan|'.$request->user()?->id));
 
         // Simpan/hapus favorit: 60/menit per user, terpisah dari jatah chat
         RateLimiter::for('favorit', fn (Request $request) => Limit::perMinute(60)->by('favorit|'.$request->user()?->id));
+
+        // Ganti foto profil atau foto bank sampah: 20/jam per user
+        RateLimiter::for('unggah-foto', fn (Request $request) => Limit::perHour(20)->by('unggah-foto|'.$request->user()?->id));
 
         // Batas spam per user (warga/operator)
         RateLimiter::for('jemput', fn (Request $request) => Limit::perHour(10)->by('jemput|'.$request->user()?->id));

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 
@@ -18,7 +19,7 @@ class RegisterRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
@@ -41,8 +42,8 @@ class RegisterRequest extends FormRequest
     {
         return [
             'phone.regex' => 'Nomor HP harus diawali 08, 628, atau +628 (contoh 081234567890).',
-            'lat.required' => 'Tandai titik rumah Anda di peta.',
-            'lng.required' => 'Tandai titik rumah Anda di peta.',
+            'lat.required' => 'Tandai titik rumahmu di peta.',
+            'lng.required' => 'Tandai titik rumahmu di peta.',
         ];
     }
 }

@@ -30,7 +30,7 @@ class ChatController extends Controller
         $saya = $request->user();
 
         if ($prelovedItem->milik($saya)) {
-            throw ValidationException::withMessages(['preloved_item_id' => 'Anda tidak bisa chat dengan barang sendiri.']);
+            throw ValidationException::withMessages(['preloved_item_id' => 'Kamu tidak bisa chat dengan barang sendiri.']);
         }
 
         $percakapan = Percakapan::where('preloved_item_id', $prelovedItem->id)->where('pembeli_id', $saya->id)->first();
@@ -48,7 +48,7 @@ class ChatController extends Controller
 
         return $this->sukses(
             'Percakapan siap.',
-            new PercakapanResource($percakapan->load(['item', 'penjual:id,name', 'pembeli:id,name'])),
+            new PercakapanResource($percakapan->load(['item', 'penjual:id,name,foto_path', 'pembeli:id,name,foto_path'])),
             $percakapan->wasRecentlyCreated ? 201 : 200,
         );
     }
@@ -68,7 +68,7 @@ class ChatController extends Controller
                 ->orderByDesc('id')
                 ->limit(1)])
             ->withCount(['pesan as belum_dibaca_count' => fn ($q) => $q->whereNull('dibaca_at')->where('pengirim_id', '!=', $saya->id)])
-            ->with(['item', 'penjual:id,name', 'pembeli:id,name', 'pesanTerakhir'])
+            ->with(['item', 'penjual:id,name,foto_path', 'pembeli:id,name,foto_path', 'pesanTerakhir'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->paginate(20)

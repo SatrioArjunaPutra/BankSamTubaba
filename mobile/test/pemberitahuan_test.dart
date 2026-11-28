@@ -113,6 +113,9 @@ void main() {
     expect(find.text('Permintaan jemput baru'), findsOneWidget);
     await _ketuk(tester, find.text('Permintaan jemput baru'));
 
+    // Pemberitahuan membuka tab Jemput; lonceng di beranda sudah tidak menandai belum dibaca
+    expect(find.text('Penjemputan'), findsOneWidget);
+    await _ketuk(tester, find.byTooltip('Beranda'));
     expect(find.byTooltip('Pemberitahuan'), findsOneWidget);
   });
 
@@ -123,7 +126,7 @@ void main() {
     expect(find.text('Tugas jemput baru'), findsOneWidget);
     await _ketuk(tester, find.text('Tugas jemput baru'));
 
-    expect(find.text('Tugas aktif'), findsOneWidget);
+    expect(find.text('Jemput hari ini'), findsOneWidget);
     expect(find.byTooltip('Pemberitahuan'), findsOneWidget);
   });
 }

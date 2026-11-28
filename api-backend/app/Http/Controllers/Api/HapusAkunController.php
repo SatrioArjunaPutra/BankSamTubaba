@@ -13,6 +13,6 @@ class HapusAkunController extends Controller
     {
         $service->hapusWarga($request->user());
 
-        return $this->sukses('Akun Anda sudah dihapus.');
+        return $this->sukses('Akunmu sudah dihapus.');
     }
 }

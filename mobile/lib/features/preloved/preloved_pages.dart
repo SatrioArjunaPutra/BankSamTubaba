@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/foto_profil.dart';
 import '../../core/komponen_ui.dart';
 import '../../core/models/preloved.dart';
 import '../../core/theme.dart';
@@ -92,7 +93,8 @@ class _CariBarangPageState extends ConsumerState<CariBarangPage> {
       ),
       body: GridBarang(
         key: _grid,
-        kosong: 'Barang tidak ditemukan. Coba kata kunci atau saringan lain.',
+        kosong: 'Barang tidak ditemukan\nCoba kata kunci atau saringan lain.',
+        kosongIkon: Icons.search_off_rounded,
         muat: (hal) => ref.read(prelovedRepositoryProvider).daftar(
               q: _teks.text.trim(),
               kategori: _kategori,
@@ -154,13 +156,15 @@ class _TokoSayaPageState extends ConsumerState<TokoSayaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final nama = ref.watch(authProvider).value?.name ?? 'Warga Tubaba';
+    final saya = ref.watch(authProvider).value;
+    final nama = saya?.name ?? 'Warga Tubaba';
     return Scaffold(
       appBar: AppBar(title: const Text('Toko saya')),
       body: GridBarang(
         key: _grid,
         muat: (hal) => ref.read(prelovedRepositoryProvider).milikSaya(halaman: hal),
-        kosong: 'Kamu belum menjual barang.',
+        kosong: 'Kamu belum menjual barang\nFoto barang tak terpakai, beri harga, lalu tunggu pembeli menghubungimu.',
+        kosongGambar: 'preloved',
         header: [
           SliverToBoxAdapter(
             child: Padding(
@@ -169,12 +173,7 @@ class _TokoSayaPageState extends ConsumerState<TokoSayaPage> {
                 Card(
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    leading: CircleAvatar(
-                      radius: 24,
-                      backgroundColor: TemaAplikasi.hijauLembut,
-                      child: Text(nama.trim().isEmpty ? 'W' : nama.trim()[0].toUpperCase(),
-                          style: const TextStyle(fontWeight: FontWeight.w800, color: TemaAplikasi.hijauPekat)),
-                    ),
+                    leading: FotoProfil(nama: nama, url: saya?.fotoUrl, ukuran: 48),
                     title: Text(nama, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: const Text('Penjual preloved · transaksi COD'),
                   ),

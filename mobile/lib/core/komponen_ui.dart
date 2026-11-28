@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'gerak.dart';
 import 'theme.dart';
-import 'logo_aplikasi.dart';
 
 export 'gerak.dart';
 
@@ -20,21 +20,50 @@ String ilustrasiJenis(String nama) {
   if (n.contains('kertas')) {
     return 'kertas';
   }
+  // Belum ada ilustrasi 3D; dipakai ikon yang sesuai, bukan gambar kardus
+  if (n.contains('kaca') || n.contains('beling')) {
+    return 'kaca';
+  }
+  if (n.contains('minyak') || n.contains('jelantah')) {
+    return 'minyak';
+  }
   return 'sampah';
 }
+
+/// Ikon pengganti untuk jenis sampah yang belum punya ilustrasi 3D.
+const _ikonJenis = {'kaca': Icons.liquor_outlined, 'minyak': Icons.oil_barrel_outlined};
 
 class IlustrasiReferensi extends StatelessWidget {
   const IlustrasiReferensi(this.nama, {super.key, this.ukuran = 40});
   final String nama;
   final double ukuran;
   @override
-  Widget build(BuildContext context) => Image.asset(
-    'assets/illustrations/$nama.png',
-    width: ukuran,
-    height: ukuran,
-    fit: BoxFit.contain,
-    excludeFromSemantics: true,
-  );
+  Widget build(BuildContext context) {
+    final ikon = _ikonJenis[nama];
+    if (ikon != null) {
+      return Container(
+        width: ukuran,
+        height: ukuran,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(ukuran * .3),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF4AB778), Color(0xFF15803D)],
+          ),
+          boxShadow: [BoxShadow(color: TemaAplikasi.hijau.withValues(alpha: .28), blurRadius: ukuran * .2, offset: Offset(0, ukuran * .08))],
+        ),
+        child: Icon(ikon, size: ukuran * .58, color: Colors.white),
+      );
+    }
+    return Image.asset(
+      'assets/illustrations/$nama.png',
+      width: ukuran,
+      height: ukuran,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+    );
+  }
 }
 
 String sapaanWaktu([DateTime? waktu]) {
@@ -45,97 +74,30 @@ String sapaanWaktu([DateTime? waktu]) {
   return 'Selamat malam,';
 }
 
-/// Tombol ikon di kepala halaman.
-final gayaTombolKepala = IconButton.styleFrom(
-  backgroundColor: Colors.white,
-  side: const BorderSide(color: TemaAplikasi.garis),
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-);
-
-/// Header role yang tetap bisa tumbuh ketika ukuran teks sistem diperbesar.
-class HeaderPeran extends StatelessWidget implements PreferredSizeWidget {
-  const HeaderPeran({
-    super.key,
-    required this.judul,
-    required this.subjudul,
-    this.ikon = Icons.recycling,
-    this.inisial,
-    this.aksi,
-  });
-  final String judul;
-  final String subjudul;
-  final IconData ikon;
-  final String? inisial;
-  final Widget? aksi;
-
-  @override
-  Size get preferredSize => const Size.fromHeight(84);
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: TemaAplikasi.latar,
-    child: SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: inisial == null ? Colors.white : TemaAplikasi.hijauPekat,
-                borderRadius: BorderRadius.circular(inisial == null ? 14 : 24),
-              ),
-              alignment: Alignment.center,
-              child: inisial == null
-                  ? const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: LogoAplikasi(ukuran: 36),
-                    )
-                  : Text(
-                      inisial!,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    subjudul,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  Text(
-                    judul,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ],
-              ),
-            ),
-            if (aksi != null) ...[const SizedBox(width: 8), aksi!],
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 /// Motif tapis untuk bidang hijau tua, sama dengan web.
 const corakTapis = DecorationImage(
   image: AssetImage('assets/branding/corak-tapis.png'),
   repeat: ImageRepeat.repeat,
   scale: 2,
   alignment: Alignment.topCenter,
+);
+
+/// Kain corak Tubaba: hijau tua dengan motif tapis utuh, sama dengan web DLH.
+/// Jangan ditumpuk dengan transparansi atau gradasi lain agar coraknya tetap terlihat.
+const kainTubaba = BoxDecoration(color: TemaAplikasi.hijauPekat, image: corakTapis);
+
+/// Kain corak Tubaba versi terang: corak yang sama bergaris hijau tua tipis di atas limau pucat.
+const kainTubabaTerang = BoxDecoration(
+  color: Color(0xFFF2FAE1),
+  image: DecorationImage(
+    image: AssetImage('assets/branding/corak-tapis.png'),
+    repeat: ImageRepeat.repeat,
+    scale: 2,
+    alignment: Alignment.topCenter,
+    colorFilter: ColorFilter.mode(TemaAplikasi.hijauPekat, BlendMode.srcIn),
+    // Lebih tipis dari versi gelap agar teks di atasnya tetap mudah dibaca
+    opacity: .55,
+  ),
 );
 
 class KartuHero extends StatelessWidget {
@@ -438,6 +400,8 @@ class NavigasiPill extends StatelessWidget {
     required this.tujuan,
     this.aksiTengah,
     this.labelTengah,
+    this.angka = const {},
+    this.satuanAngka = const {},
   });
   final int index;
   final ValueChanged<int> onPilih;
@@ -446,6 +410,17 @@ class NavigasiPill extends StatelessWidget {
 
   /// Teks singkat di bawah aksi tengah. Label lengkapnya tetap jadi tooltip.
   final String? labelTengah;
+
+  /// Angka di pojok ikon per indeks tujuan, mis. pesan belum dibaca. 0 tidak ditampilkan.
+  final Map<int, int> angka;
+
+  /// Arti angka untuk pembaca layar per indeks, mis. "baru"; bawaan "belum dibaca".
+  final Map<int, String> satuanAngka;
+
+  String _label(int i) {
+    final n = angka[i] ?? 0;
+    return n > 0 ? '${tujuan[i].label}, $n ${satuanAngka[i] ?? 'belum dibaca'}' : tujuan[i].label;
+  }
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -471,9 +446,9 @@ class NavigasiPill extends StatelessWidget {
               child: Semantics(
                 selected: i == index,
                 button: true,
-                label: tujuan[i].label,
+                label: _label(i),
                 child: Tooltip(
-                  message: tujuan[i].label,
+                  message: _label(i),
                   child: InkWell(
                     onTap: () => onPilih(i),
                     borderRadius: BorderRadius.circular(14),
@@ -482,7 +457,7 @@ class NavigasiPill extends StatelessWidget {
                       child: ExcludeSemantics(
                         child: i == aksiTengah
                             ? _tengah(tujuan[i])
-                            : _biasa(tujuan[i], i == index),
+                            : _biasa(tujuan[i], i == index, angka[i] ?? 0),
                       ),
                     ),
                   ),
@@ -520,10 +495,15 @@ class NavigasiPill extends StatelessWidget {
     ],
   );
 
-  Widget _biasa(({IconData ikon, String label}) t, bool aktif) => Column(
+  Widget _biasa(({IconData ikon, String label}) t, bool aktif, int jumlah) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      AnimatedContainer(
+      Badge(
+        isLabelVisible: jumlah > 0,
+        label: Text(jumlah > 99 ? '99+' : '$jumlah'),
+        backgroundColor: const Color(0xFFDC2626),
+        offset: const Offset(-6, -2),
+        child: AnimatedContainer(
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(horizontal: aktif ? 18 : 12, vertical: 4),
@@ -541,6 +521,7 @@ class NavigasiPill extends StatelessWidget {
             color: aktif ? TemaAplikasi.hijau : TemaAplikasi.redup,
           ),
         ),
+      ),
       ),
       const SizedBox(height: 3),
       _teks(t.label, aktif ? TemaAplikasi.hijau : TemaAplikasi.redup, aktif),
@@ -650,13 +631,12 @@ class KotakIkon extends StatelessWidget {
                 height: sisi * .3,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: TemaAplikasi.hijau,
+                    color: TemaAplikasi.hijauPekat,
                     borderRadius: BorderRadius.vertical(top: Radius.elliptical(sisi * .9, sisi * .22)),
                     image: const DecorationImage(
                       image: AssetImage('assets/branding/corak-tapis.png'),
                       repeat: ImageRepeat.repeat,
                       scale: 4,
-                      opacity: .45,
                     ),
                   ),
                 ),
@@ -677,5 +657,207 @@ class KotakIkon extends StatelessWidget {
       },
     );
     return ukuran == null ? AspectRatio(aspectRatio: 1, child: kotak) : SizedBox.square(dimension: ukuran, child: kotak);
+  }
+}
+
+/// Menu berupa kotak ilustrasi 3D dengan label di bawahnya.
+class MenuKotak extends StatelessWidget {
+  const MenuKotak({super.key, required this.gambar, required this.label, required this.onTap});
+
+  final String gambar;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        // container: tiap menu jadi tombol tersendiri bagi pembaca layar, tidak tergabung satu baris
+        child: Semantics(
+          container: true,
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          onTap: onTap,
+          child: TekanSkala(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Column(
+                  children: [
+                    KotakIkon(gambar: gambar),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Tombol "geser untuk konfirmasi" seperti di aplikasi driver: aksi penting tidak
+/// terpicu oleh ketukan tak sengaja saat berkendara. Pembaca layar tetap bisa
+/// menjalankannya dengan ketuk dua kali.
+class GeserKonfirmasi extends StatefulWidget {
+  const GeserKonfirmasi({super.key, required this.label, required this.onSelesai, this.sibuk = false, this.ikon = Icons.arrow_forward_rounded});
+
+  final String label;
+  final VoidCallback? onSelesai;
+  final bool sibuk;
+  final IconData ikon;
+
+  @override
+  State<GeserKonfirmasi> createState() => _GeserKonfirmasiState();
+}
+
+class _GeserKonfirmasiState extends State<GeserKonfirmasi> {
+  static const _tinggi = 60.0;
+  static const _tombol = 52.0;
+  double _geser = 0;
+
+  bool get _aktif => widget.onSelesai != null && !widget.sibuk;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, batas) {
+          final jauh = (batas.maxWidth - _tombol - 8).clamp(1.0, double.infinity);
+          final kemajuan = (_geser / jauh).clamp(0.0, 1.0);
+          return Semantics(
+            button: true,
+            enabled: _aktif,
+            label: widget.label,
+            onTap: _aktif ? widget.onSelesai : null,
+            excludeSemantics: true,
+            child: Container(
+              height: _tinggi,
+              decoration: BoxDecoration(
+                color: _aktif ? TemaAplikasi.hijauPekat : TemaAplikasi.redup,
+                image: _aktif ? corakTapis : null,
+                borderRadius: BorderRadius.circular(_tinggi / 2),
+              ),
+              child: Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: _tombol + 12, right: 16),
+                      child: Center(
+                        child: Opacity(
+                          opacity: 1 - kemajuan * .8,
+                          child: Text(
+                            widget.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  AnimatedPositioned(
+                    duration: _geser == 0 ? const Duration(milliseconds: 220) : Duration.zero,
+                    curve: Curves.easeOutBack,
+                    left: 4 + _geser,
+                    child: GestureDetector(
+                      key: const ValueKey('pegangan-geser'),
+                      onHorizontalDragUpdate: _aktif ? (d) => setState(() => _geser = (_geser + d.delta.dx).clamp(0, jauh)) : null,
+                      onHorizontalDragEnd: _aktif
+                          ? (_) {
+                              final sampai = _geser >= jauh * .85;
+                              setState(() => _geser = 0);
+                              if (sampai) widget.onSelesai!();
+                            }
+                          : null,
+                      child: Container(
+                        width: _tombol,
+                        height: _tombol,
+                        decoration: BoxDecoration(
+                          color: _aktif ? TemaAplikasi.limau : Colors.white70,
+                          shape: BoxShape.circle,
+                        ),
+                        child: widget.sibuk
+                            ? const Padding(
+                                padding: EdgeInsets.all(15),
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: TemaAplikasi.hijauPekat),
+                              )
+                            : Icon(widget.ikon, color: TemaAplikasi.hijauPekat),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// Kepala tab bergaya kain corak Tubaba: judul putih, keterangan, aksi di kanan,
+/// dan isi tambahan di bawah (mis. ringkasan atau TabBar).
+class KepalaKain extends StatelessWidget {
+  const KepalaKain({super.key, required this.judul, this.keterangan, this.aksi, this.bawah, this.lengkung = true});
+
+  final String judul;
+  final String? keterangan;
+  final Widget? aksi;
+  final Widget? bawah;
+
+  /// Sudut bawah melengkung; matikan bila di bawahnya langsung menempel TabBar.
+  final bool lengkung;
+
+  @override
+  Widget build(BuildContext context) {
+    final atas = MediaQuery.paddingOf(context).top;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Container(
+        padding: EdgeInsets.fromLTRB(20, atas + 14, 20, bawah == null ? 22 : 10),
+        decoration: lengkung
+            ? kainTubaba.copyWith(borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)))
+            : kainTubaba,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          judul,
+                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      if (keterangan != null)
+                        Text(
+                          keterangan!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                    ],
+                  ),
+                ),
+                if (aksi != null) ...[const SizedBox(width: 8), aksi!],
+              ],
+            ),
+            if (bawah != null) ...[const SizedBox(height: 14), bawah!],
+          ],
+        ),
+      ),
+    );
   }
 }

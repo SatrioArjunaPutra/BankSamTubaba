@@ -26,3 +26,20 @@ export const urlBerita = (berita) => {
   const judul = berita.judul.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return `#/berita/${berita.id}-${judul}`;
 };
+
+// Inisial dua huruf dari nama: "Bentor Demo 1A" → "BD"; nama kosong → "?"
+export const inisial = (nama) => {
+  const kata = String(nama || '').trim().split(/\s+/).filter(Boolean);
+  if (kata.length === 0) return '?';
+  return (kata[0][0] + (kata[1]?.[0] ?? '')).toUpperCase();
+};
+
+// Durasi dalam jam (desimal) → "45 mnt", "7 jam 46 mnt", atau "5 jam"
+export const formatDurasiJam = (jam) => {
+  if (jam === null || jam === undefined || Number.isNaN(Number(jam))) return '-';
+  const menitTotal = Math.round(Number(jam) * 60);
+  if (menitTotal < 60) return `${menitTotal} mnt`;
+  const j = Math.floor(menitTotal / 60);
+  const m = menitTotal % 60;
+  return m === 0 ? `${j} jam` : `${j} jam ${m} mnt`;
+};

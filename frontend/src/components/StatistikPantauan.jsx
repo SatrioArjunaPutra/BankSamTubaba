@@ -15,12 +15,12 @@ export default function StatistikPantauan({jenis, data={}}) {
     ['Sampah didonasikan',formatKg(r.kg_donasi??0),'Pada periode terpilih','sampah'],
     ['Warga donatur',formatAngka(r.donatur??0),'Berkontribusi tanpa menambah saldo','warga'],
     ['Kali donasi',formatAngka(r.donasi_jumlah??0),(r.donasi_dijemput??0)+' dijemput bentor','bank'],
-    ['Menunggu ditimbang',formatAngka(r.donasi_menunggu??0),'Permintaan donasi warga','bentor'],
+    ['Menunggu ditimbang',formatAngka(r.donasi_menunggu??0),'Permintaan donasi warga','timbang'],
   ]:[
     ['Nilai setoran',formatRupiah(r.nilai_transaksi??0),formatKg(r.total_kg??0)+' sampah','sampah'],
-    ['Penarikan',formatRupiah(r.penarikan_nilai??0),(r.penarikan_menunggu??0)+' menunggu diproses','bank'],
-    ['Donasi',formatKg(r.kg_donasi??0),'dari '+(r.donatur??0)+' warga','warga'],
-    ['Jumlah transaksi',formatAngka((r.jumlah_setoran??0)+(r.jumlah_penarikan??0)),'Setoran, donasi, dan penarikan','bentor'],
+    ['Penarikan',formatRupiah(r.penarikan_nilai??0),(r.penarikan_menunggu??0)+' menunggu diproses','harga'],
+    ['Donasi',formatKg(r.kg_donasi??0),'dari '+(r.donatur??0)+' warga','donasi'],
+    ['Jumlah transaksi',formatAngka((r.jumlah_setoran??0)+(r.jumlah_penarikan??0)),'Setoran, donasi, dan penarikan','timbang'],
   ];
   return <section className="reference-stats" aria-label={'Indikator '+jenis}>{list.map(([label,nilai,catatan,gambar],i)=><article className={'reference-stat '+(i===0?'featured':'')} key={label}><div className="reference-stat-top"><span>{label}</span><span className={'reference-illustration illustration-'+gambar}><img src={'/illustrations/'+gambar+'.svg'} alt=""/></span></div><div className="reference-stat-value" style={{fontSize:28}}>{nilai}</div><div className="reference-stat-caption">{catatan}</div></article>)}</section>;
 }

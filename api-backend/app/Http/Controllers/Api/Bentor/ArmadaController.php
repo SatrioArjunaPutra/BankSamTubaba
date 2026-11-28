@@ -33,6 +33,10 @@ class ArmadaController extends Controller
         }
 
         $armada->update(['status' => $status]);
+        // Istirahat berarti offline: posisi tidak lagi dibagikan ke bank sampah
+        if ($status === StatusArmada::Nonaktif) {
+            $armada->hapusLokasi();
+        }
 
         return $this->sukses('Status armada diperbarui.', new ArmadaResource($armada));
     }

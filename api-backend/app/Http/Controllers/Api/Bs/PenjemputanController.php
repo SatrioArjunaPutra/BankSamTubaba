@@ -16,7 +16,7 @@ class PenjemputanController extends Controller
     public function index(Request $request)
     {
         $penjemputan = Penjemputan::milik($request->user())
-            ->with(['warga:id,name,phone', 'armada.driver:id,name,phone'])
+            ->with(['warga:id,name,phone,foto_path', 'armada.driver:id,name,phone,foto_path'])
             ->when($request->filled('status'), fn ($q) => $q->whereIn('status', explode(',', $request->string('status'))))
             ->latest()
             ->latest('id')
@@ -30,14 +30,13 @@ class PenjemputanController extends Controller
     {
         Gate::authorize('kelola', $penjemputan);
 
-        if ($request->validated('aksi') === 'jadwalkan') {
-            $penjemputan = $service->jadwalkan($penjemputan, $request->integer('armada_id'), $request->validated('jadwal_at'));
-            $pesan = 'Penjemputan berhasil dijadwalkan.';
-        } else {
-            $penjemputan = $service->tolak($penjemputan, $request->validated('alasan'));
-            $pesan = 'Penjemputan ditolak.';
-        }
+        [$penjemputan, $pesan] = match ($request->validated('aksi')) {
+            'jadwalkan' => [$service->jadwalkan($penjemputan, $request->integer('armada_id'), $request->validated('jadwal_at')), 'Penjemputan berhasil dijadwalkan.'],
+            'jadwal_ulang' => [$service->jadwalUlang($penjemputan, $request->integer('armada_id'), $request->validated('jadwal_at')), 'Jadwal penjemputan diperbarui.'],
+            'batalkan' => [$service->batalkanOlehBank($penjemputan, $request->validated('alasan')), 'Penjemputan dibatalkan.'],
+            default => [$service->tolak($penjemputan, $request->validated('alasan')), 'Penjemputan ditolak.'],
+        };
 
-        return $this->sukses($pesan, new PenjemputanResource($penjemputan->load(['warga:id,name,phone', 'armada.driver:id,name,phone'])));
+        return $this->sukses($pesan, new PenjemputanResource($penjemputan->load(['warga:id,name,phone,foto_path', 'armada.driver:id,name,phone,foto_path'])));
     }
 }

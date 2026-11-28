@@ -68,7 +68,7 @@ class HapusAkunTest extends TestCase
 
         $this->deleteJson('/api/v1/me', ['password' => 'password'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.akun.0', 'Saldo Anda masih Rp 5.000. Tarik saldo terlebih dahulu sebelum menghapus akun.');
+            ->assertJsonPath('errors.akun.0', 'Saldomu masih Rp 5.000. Tarik saldo terlebih dahulu sebelum menghapus akun.');
 
         $this->assertTrue($warga->refresh()->is_aktif);
     }

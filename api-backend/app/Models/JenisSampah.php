@@ -12,7 +12,7 @@ class JenisSampah extends Model
 
     protected $table = 'jenis_sampah';
 
-    protected $fillable = ['nama', 'satuan', 'is_aktif'];
+    protected $fillable = ['nama', 'satuan', 'panduan', 'is_aktif'];
 
     protected function casts(): array
     {
